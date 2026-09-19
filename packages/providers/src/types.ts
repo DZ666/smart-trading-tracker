@@ -15,15 +15,33 @@ export interface BlockTransaction {
   blockTime: number | null;
   err: unknown | null;
   accountKeys: string[];
+  /** подписанты в объявленном порядке; [0] — fee payer (возможно relayer) */
+  signers: string[];
   /** программы, задействованные в транзакции (top-level + inner) */
   programIds: string[];
   logMessages: string[];
+  /** Инструкции в порядке исполнения: top-level, затем inner каждой из них. */
+  instructions: ParsedInstruction[];
   preBalances: bigint[];
   postBalances: bigint[];
   preTokenBalances: TokenBalance[];
   postTokenBalances: TokenBalance[];
   feeLamports: bigint;
   raw: unknown;
+}
+
+export interface ParsedInstruction {
+  /** сквозной индекс: совпадает с ix_index в trade/transfer */
+  index: number;
+  programId: string;
+  /** адреса аккаунтов инструкции в объявленном порядке */
+  accounts: string[];
+  /** сырые данные инструкции, base58 как отдаёт RPC */
+  data: string;
+  /** false у top-level, true у inner */
+  isInner: boolean;
+  /** индекс родительской top-level инструкции */
+  outerIndex: number;
 }
 
 export interface TokenBalance {
@@ -45,6 +63,12 @@ export interface RpcProvider {
   ): Promise<{ signature: string; slot: number; blockTime: number | null; err: unknown }[]>;
   getTransaction(signature: string, opts?: RpcRequestOptions): Promise<BlockTransaction | null>;
   getBalance(address: string, opts?: RpcRequestOptions): Promise<bigint>;
+  /** сырые данные аккаунта в base64; нужно для проверки mint/freeze authority */
+  getAccountInfoBase64(address: string, opts?: RpcRequestOptions): Promise<string | null>;
+  /** балансы токенов кошелька: сверка состояния при старте исполнителя */
+  getTokenBalances(owner: string, opts?: RpcRequestOptions): Promise<{ mint: string; amount: bigint; decimals: number }[]>;
+  sendRawTransaction(base64Tx: string, opts?: { skipPreflight?: boolean; maxRetries?: number }): Promise<string>;
+  getSignatureStatus(signature: string): Promise<"pending" | "confirmed" | "failed" | "unknown">;
 }
 
 export interface StreamFilter {

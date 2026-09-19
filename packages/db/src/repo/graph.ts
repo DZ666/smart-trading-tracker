@@ -1,0 +1,64 @@
+import type { EdgeType } from "@stt/core";
+import { getPool, type Pool } from "../index.js";
+import { insertBatch } from "./batch.js";
+
+export interface EdgeRow { src: string; dst: string; type: EdgeType; weight: number; evidenceCount: number }
+
+export async function upsertEdges(edges: readonly EdgeRow[], db: Pool = getPool()): Promise<number> {
+  return insertBatch(
+    db, "wallet_edge",
+    ["src", "dst", "type", "weight", "evidence_count", "updated_at"],
+    edges.map((e) => [e.src, e.dst, e.type, e.weight, e.evidenceCount, new Date()]),
+    `(src, dst, type) DO UPDATE SET
+       weight = GREATEST(wallet_edge.weight, EXCLUDED.weight),
+       evidence_count = wallet_edge.evidence_count + EXCLUDED.evidence_count,
+       updated_at = EXCLUDED.updated_at`,
+  );
+}
+
+export async function listEdges(minWeight: number, db: Pool = getPool()): Promise<EdgeRow[]> {
+  const { rows } = await db.query<{ src: string; dst: string; type: EdgeType; weight: number; evidence_count: number }>(
+    `SELECT e.src, e.dst, e.type, e.weight, e.evidence_count
+       FROM wallet_edge e
+       LEFT JOIN wallet ws ON ws.address = e.src
+       LEFT JOIN wallet wd ON wd.address = e.dst
+      WHERE e.weight >= $1
+        AND COALESCE(ws.is_excluded, false) = false
+        AND COALESCE(wd.is_excluded, false) = false`,
+    [minWeight],
+  );
+  return rows.map((r) => ({ src: r.src, dst: r.dst, type: r.type, weight: r.weight, evidenceCount: r.evidence_count }));
+}
+
+/**
+ * Раздел 5 ТЗ: обязательные исключения. Ручной список плюс эвристика
+ * «>10 000 контрагентов» — без них граф схлопнется в один компонент.
+ */
+export async function markExcluded(addresses: readonly string[], label: string, db: Pool = getPool()): Promise<number> {
+  if (addresses.length === 0) return 0;
+  const { rowCount } = await db.query(
+    `INSERT INTO wallet (address, first_seen_slot, is_excluded, label)
+       SELECT unnest($1::text[]), 0, true, $2
+     ON CONFLICT (address) DO UPDATE SET is_excluded = true, label = COALESCE(wallet.label, EXCLUDED.label)`,
+    [addresses, label],
+  );
+  return rowCount ?? 0;
+}
+
+export async function excludeByDegree(threshold: number, db: Pool = getPool()): Promise<number> {
+  const { rows } = await db.query<{ address: string }>(
+    `WITH degree AS (
+       SELECT src AS address, COUNT(DISTINCT dst) AS peers FROM transfer GROUP BY 1
+       UNION ALL
+       SELECT dst AS address, COUNT(DISTINCT src) AS peers FROM transfer GROUP BY 1
+     ), agg AS (SELECT address, SUM(peers) AS peers FROM degree GROUP BY 1)
+     SELECT address FROM agg WHERE peers > $1`,
+    [threshold],
+  );
+  return markExcluded(rows.map((r) => r.address), "high_degree", db);
+}
+
+export async function excludedAddresses(db: Pool = getPool()): Promise<Set<string>> {
+  const { rows } = await db.query<{ address: string }>("SELECT address FROM wallet WHERE is_excluded");
+  return new Set(rows.map((r) => r.address));
+}

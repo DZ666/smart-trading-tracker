@@ -33,3 +33,5 @@ export async function withTx<T>(fn: (c: pg.PoolClient) => Promise<T>, p: pg.Pool
     client.release();
   }
 }
+
+export * from "./repo/index.js";

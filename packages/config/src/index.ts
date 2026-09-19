@@ -32,9 +32,26 @@ const schema = z.object({
   MIN_SOL_RESERVE: numeric("0.05"),
 
   SLIPPAGE_BPS: numeric("1500"),
+  SLIPPAGE_BPS_EXIT: numeric("3000"),
+  PAPER_EXTRA_SLIPPAGE_BPS: numeric("500"),
+  PAPER_FAILURE_RATE: numeric("0.1"),
+  BUY_MAX_ATTEMPTS: numeric("2"),
+  SELL_MAX_ATTEMPTS: numeric("5"),
+  CONFIRM_TIMEOUT_MS: numeric("30000"),
   SIGNAL_MAX_AGE_MS: numeric("2000"),
   JITO_TIP_LAMPORTS: numeric("0"),
   TRADING_KEYPAIR_PATH: z.string().optional(),
+
+  TP_LEVELS: z.string().default("0.35:0.5,0.6:0.3,0.85:0.2"),
+  TRAILING_STOP_PCT: numeric("35"),
+  STOP_LOSS_PCT: numeric("50"),
+  LIQUIDITY_DROP_PCT: numeric("60"),
+  MIN_HOLD_SEC: numeric("3"),
+  JUPITER_QUOTE_URL: z.string().default("https://quote-api.jup.ag/v6"),
+  JITO_BLOCK_ENGINE_URL: z.string().default(""),
+  SENDER_RPC_URL: z.string().default(""),
+  PROFIT_SWEEP_THRESHOLD_SOL: numeric("0"),
+  COLD_WALLET: z.string().default(""),
 
   TELEGRAM_BOT_TOKEN: z.string().optional(),
   TELEGRAM_CHAT_ID: z.string().optional(),
@@ -73,11 +90,57 @@ export interface AppConfig {
   risk: RiskLimits;
   execution: {
     slippageBps: number;
+    slippageBpsExit: number;
+    paperExtraSlippageBps: number;
+    paperFailureRate: number;
+    buyMaxAttempts: number;
+    sellMaxAttempts: number;
+    confirmTimeoutMs: number;
     signalMaxAgeMs: number;
     jitoTipLamports: Lamports;
     keypairPath?: string;
+    jupiterQuoteUrl: string;
+    jitoBlockEngineUrl: string;
+    senderRpcUrl: string;
   };
+  exit: {
+    /** уровни тейков как доля от median_dev_exit_multiple кластера */
+    levels: { atFraction: number; sellFraction: number }[];
+    trailingStopPct: number;
+    stopLossPct: number;
+    liquidityDropPct: number;
+    minHoldSec: number;
+  };
+  sweep: { thresholdSol: number; coldWallet: string };
   alerts: { telegramToken?: string; telegramChatId?: string; killSwitchFile: string };
+}
+
+/**
+ * Уровни тейков задаются как "доля_от_dev_exit:доля_позиции", через запятую.
+ * Раздел 8 ТЗ: уровни привязаны к median_dev_exit_multiple кластера
+ * и ВСЕГДА ниже него — вся прибыль стратегии в том, что мы вышли раньше.
+ */
+function parseLevels(raw: string): { atFraction: number; sellFraction: number }[] {
+  const levels = raw
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .map((part) => {
+      const [at, sell] = part.split(":");
+      return { atFraction: Number(at), sellFraction: Number(sell) };
+    })
+    .filter((l) => Number.isFinite(l.atFraction) && Number.isFinite(l.sellFraction))
+    .sort((a, b) => a.atFraction - b.atFraction);
+
+  for (const l of levels) {
+    if (l.atFraction >= 1) {
+      throw new Error(
+        `TP_LEVELS: уровень ${l.atFraction} не ниже множителя выхода кластера. ` +
+          `Выходить на нём же или позже — значит продавать в уже падающий рынок.`,
+      );
+    }
+  }
+  return levels;
 }
 
 let cached: AppConfig | null = null;
@@ -122,10 +185,27 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     },
     execution: {
       slippageBps: e.SLIPPAGE_BPS,
+      slippageBpsExit: e.SLIPPAGE_BPS_EXIT,
+      paperExtraSlippageBps: e.PAPER_EXTRA_SLIPPAGE_BPS,
+      paperFailureRate: e.PAPER_FAILURE_RATE,
+      buyMaxAttempts: e.BUY_MAX_ATTEMPTS,
+      sellMaxAttempts: e.SELL_MAX_ATTEMPTS,
+      confirmTimeoutMs: e.CONFIRM_TIMEOUT_MS,
       signalMaxAgeMs: e.SIGNAL_MAX_AGE_MS,
       jitoTipLamports: BigInt(Math.round(e.JITO_TIP_LAMPORTS)),
       ...(e.TRADING_KEYPAIR_PATH ? { keypairPath: e.TRADING_KEYPAIR_PATH } : {}),
+      jupiterQuoteUrl: e.JUPITER_QUOTE_URL,
+      jitoBlockEngineUrl: e.JITO_BLOCK_ENGINE_URL,
+      senderRpcUrl: e.SENDER_RPC_URL,
     },
+    exit: {
+      levels: parseLevels(e.TP_LEVELS),
+      trailingStopPct: e.TRAILING_STOP_PCT,
+      stopLossPct: e.STOP_LOSS_PCT,
+      liquidityDropPct: e.LIQUIDITY_DROP_PCT,
+      minHoldSec: e.MIN_HOLD_SEC,
+    },
+    sweep: { thresholdSol: e.PROFIT_SWEEP_THRESHOLD_SOL, coldWallet: e.COLD_WALLET },
     alerts: {
       ...(e.TELEGRAM_BOT_TOKEN ? { telegramToken: e.TELEGRAM_BOT_TOKEN } : {}),
       ...(e.TELEGRAM_CHAT_ID ? { telegramChatId: e.TELEGRAM_CHAT_ID } : {}),

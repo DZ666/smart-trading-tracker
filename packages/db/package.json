@@ -20,7 +20,8 @@
   "dependencies": {
     "@stt/config": "workspace:*",
     "@stt/core": "workspace:*",
-    "pg": "^8.13.1"
+    "pg": "^8.13.1",
+    "@stt/decoders": "workspace:*"
   },
   "devDependencies": {
     "typescript": "^5.7.2",

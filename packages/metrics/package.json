@@ -1,0 +1,12 @@
+{
+  "name": "@stt/metrics",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } },
+  "scripts": { "build": "tsc -b", "typecheck": "tsc --noEmit -p tsconfig.json", "test": "tsx --test src/**/*.test.ts" },
+  "dependencies": { "prom-client": "^15.1.3" },
+  "devDependencies": { "typescript": "^5.7.2", "@types/node": "^22.10.2", "tsx": "^4.19.2" }
+}

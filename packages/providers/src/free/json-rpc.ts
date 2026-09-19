@@ -1,5 +1,5 @@
 import { RateLimiter } from "./rate-limiter.js";
-import type { BlockTransaction, RpcProvider, RpcRequestOptions, TokenBalance } from "../types.js";
+import type { BlockTransaction, ParsedInstruction, RpcProvider, RpcRequestOptions, TokenBalance } from "../types.js";
 
 interface RpcError { code: number; message: string }
 
@@ -106,6 +106,63 @@ export class JsonRpcProvider implements RpcProvider {
     return normalize(tx, tx.slot ?? 0, tx.blockTime ?? null);
   }
 
+  async getAccountInfoBase64(address: string, opts: RpcRequestOptions = {}): Promise<string | null> {
+    const r = await this.call<{ value: { data: [string, string] } | null }>(
+      "getAccountInfo",
+      [address, { encoding: "base64", commitment: opts.commitment ?? "confirmed" }],
+      opts.signal,
+    );
+    return r.value?.data[0] ?? null;
+  }
+
+  async getTokenBalances(
+    owner: string,
+    opts: RpcRequestOptions = {},
+  ): Promise<{ mint: string; amount: bigint; decimals: number }[]> {
+    const r = await this.call<{
+      value: { account: { data: { parsed: { info: { mint: string; tokenAmount: { amount: string; decimals: number } } } } } }[];
+    }>(
+      "getTokenAccountsByOwner",
+      [
+        owner,
+        { programId: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA" },
+        { encoding: "jsonParsed", commitment: opts.commitment ?? "confirmed" },
+      ],
+      opts.signal,
+    );
+    return (r.value ?? []).map((a) => ({
+      mint: a.account.data.parsed.info.mint,
+      amount: BigInt(a.account.data.parsed.info.tokenAmount.amount),
+      decimals: a.account.data.parsed.info.tokenAmount.decimals,
+    }));
+  }
+
+  async sendRawTransaction(
+    base64Tx: string,
+    opts: { skipPreflight?: boolean; maxRetries?: number } = {},
+  ): Promise<string> {
+    return this.call<string>("sendTransaction", [
+      base64Tx,
+      {
+        encoding: "base64",
+        skipPreflight: opts.skipPreflight ?? true,
+        maxRetries: opts.maxRetries ?? 0,
+        preflightCommitment: "confirmed",
+      },
+    ]);
+  }
+
+  async getSignatureStatus(signature: string): Promise<"pending" | "confirmed" | "failed" | "unknown"> {
+    const r = await this.call<{ value: ({ confirmationStatus: string; err: unknown } | null)[] }>(
+      "getSignatureStatuses",
+      [[signature], { searchTransactionHistory: false }],
+    );
+    const st = r.value?.[0];
+    if (!st) return "unknown";
+    if (st.err) return "failed";
+    return st.confirmationStatus === "processed" ? "pending" : "confirmed";
+  }
+
   async getSignaturesForAddress(
     address: string,
     opts: RpcRequestOptions & { limit?: number; before?: string; until?: string } = {},
@@ -127,7 +184,14 @@ interface RawBlock { blockTime?: number | null; transactions?: RawTx[] }
 interface RawTx {
   slot?: number;
   blockTime?: number | null;
-  transaction: { signatures: string[]; message: { accountKeys: string[]; instructions: { programIdIndex: number }[] } };
+  transaction: {
+    signatures: string[];
+    message: {
+      accountKeys: string[];
+      instructions: RawIx[];
+      header?: { numRequiredSignatures: number };
+    };
+  };
   meta: {
     err: unknown;
     fee: number;
@@ -137,9 +201,15 @@ interface RawTx {
     postTokenBalances?: RawTokenBalance[];
     logMessages?: string[];
     loadedAddresses?: { writable: string[]; readonly: string[] };
-    innerInstructions?: { instructions: { programIdIndex: number }[] }[];
+    innerInstructions?: { index: number; instructions: RawIx[] }[];
   } | null;
 }
+interface RawIx {
+  programIdIndex: number;
+  accounts?: number[];
+  data?: string;
+}
+
 interface RawTokenBalance {
   accountIndex: number;
   mint: string;
@@ -163,19 +233,52 @@ function normalize(tx: RawTx, slot: number, blockTime: number | null): BlockTran
     ...(tx.meta?.loadedAddresses?.writable ?? []),
     ...(tx.meta?.loadedAddresses?.readonly ?? []),
   ];
-  const programIdx = new Set<number>();
-  for (const ix of tx.transaction.message.instructions) programIdx.add(ix.programIdIndex);
-  for (const inner of tx.meta?.innerInstructions ?? []) {
-    for (const ix of inner.instructions) programIdx.add(ix.programIdIndex);
+  const key = (i: number): string => keys[i] ?? "";
+  const innerByOuter = new Map<number, RawIx[]>();
+  for (const group of tx.meta?.innerInstructions ?? []) {
+    innerByOuter.set(group.index, group.instructions);
   }
+
+  // Сквозная нумерация: top-level инструкция, сразу за ней её inner.
+  // Этот index уходит в ix_index и обеспечивает идемпотентность записи.
+  const instructions: ParsedInstruction[] = [];
+  const programIdx = new Set<number>();
+  let cursor = 0;
+  tx.transaction.message.instructions.forEach((ix, outer) => {
+    programIdx.add(ix.programIdIndex);
+    instructions.push({
+      index: cursor++,
+      programId: key(ix.programIdIndex),
+      accounts: (ix.accounts ?? []).map(key),
+      data: ix.data ?? "",
+      isInner: false,
+      outerIndex: outer,
+    });
+    for (const inner of innerByOuter.get(outer) ?? []) {
+      programIdx.add(inner.programIdIndex);
+      instructions.push({
+        index: cursor++,
+        programId: key(inner.programIdIndex),
+        accounts: (inner.accounts ?? []).map(key),
+        data: inner.data ?? "",
+        isInner: true,
+        outerIndex: outer,
+      });
+    }
+  });
   return {
     signature: tx.transaction.signatures[0] ?? "",
     slot: tx.slot ?? slot,
     blockTime: tx.blockTime ?? blockTime,
     err: tx.meta?.err ?? null,
     accountKeys: keys,
+    signers: tx.transaction.message.accountKeys.slice(
+      0,
+      tx.transaction.message.header?.numRequiredSignatures ?? 1,
+    ),
     programIds: [...programIdx].map((i) => keys[i]).filter((k): k is string => Boolean(k)),
     logMessages: tx.meta?.logMessages ?? [],
+    instructions,
     preBalances: (tx.meta?.preBalances ?? []).map((n) => BigInt(n)),
     postBalances: (tx.meta?.postBalances ?? []).map((n) => BigInt(n)),
     preTokenBalances: mapTokenBalances(tx.meta?.preTokenBalances),
