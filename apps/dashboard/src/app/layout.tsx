@@ -19,6 +19,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <Link href="/signals">Сигналы</Link>
           <Link href="/positions">Позиции и PnL</Link>
           <Link href="/backtest">Бэктест</Link>
+          <Link href="/glossary">Термины</Link>
           <span className="spacer" />
           <span className="note">доступ только через VPN или SSH-туннель</span>
         </nav>

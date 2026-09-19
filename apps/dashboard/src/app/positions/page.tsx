@@ -4,6 +4,7 @@ import { sol } from "@/lib/db";
 import { EquityCurve } from "@/components/equity-curve";
 
 export const dynamic = "force-dynamic";
+import { Term } from "@/components/term";
 
 export default async function PositionsPage() {
   const positions = await positionsWithPnl();
@@ -39,8 +40,8 @@ export default async function PositionsPage() {
         <table>
           <thead>
             <tr>
-              <th>id</th><th>mint</th><th>кластер</th><th>режим</th><th>состояние</th>
-              <th className="num">вход</th><th className="num">получено</th><th className="num">PnL</th>
+              <th>id</th><th><Term id="mint">mint</Term></th><th><Term id="cluster">кластер</Term></th><th><Term id="mode.live">режим</Term></th><th>состояние</th>
+              <th className="num">вход</th><th className="num">получено</th><th className="num"><Term id="realized-pnl">PnL</Term></th>
               <th>открыта</th><th>закрыта</th><th>правило</th>
             </tr>
           </thead>

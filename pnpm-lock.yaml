@@ -23,6 +23,9 @@ importers:
 
   apps/dashboard:
     dependencies:
+      '@stt/core':
+        specifier: workspace:*
+        version: link:../../packages/core
       '@tanstack/react-query':
         specifier: ^5.62.11
         version: 5.103.1(react@19.3.0)

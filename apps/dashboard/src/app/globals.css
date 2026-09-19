@@ -214,3 +214,58 @@ button.ghost {
 button.ghost:hover { background: var(--surface-2); color: var(--text-primary); }
 button.ghost[aria-pressed="true"] { border-color: var(--series-1); color: var(--series-1); }
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+/* ------------------------------------------------- термин и его расшифровка */
+/*
+ * Пунктир под термином — сигнал «здесь есть расшифровка». Сплошное
+ * подчёркивание спутали бы со ссылкой, а цвет для этого занят: им
+ * помечены роли и категории на графиках.
+ */
+.term {
+  border-bottom: 1px dashed var(--border-strong);
+  cursor: help;
+}
+.term:hover, .term:focus-visible { border-bottom-color: var(--text-secondary); color: var(--text-primary); }
+.term:focus-visible { outline: 1px solid var(--series-1); outline-offset: 2px; }
+
+.gloss {
+  position: fixed;
+  z-index: 60;
+  width: 320px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  font-size: 12px;
+  line-height: 1.55;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+}
+.gloss .g-term { font-weight: 600; color: var(--text-primary); margin-bottom: 4px; }
+.gloss p { margin: 0 0 6px; }
+.gloss .g-short { color: var(--text-primary); }
+.gloss .g-detail { color: var(--text-secondary); }
+.gloss .g-rule {
+  color: var(--text-muted);
+  font-family: var(--mono);
+  font-size: 11px;
+  border-left: 2px solid var(--border-strong);
+  padding-left: 8px;
+}
+.gloss .g-links { display: flex; flex-wrap: wrap; gap: 12px; font-size: 11px; }
+
+/* ------------------------------------------------------------- глоссарий */
+.gloss-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
+.gloss-card { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px 14px; }
+.gloss-card:target { border-color: var(--series-1); }
+.gloss-card h3 { margin: 0 0 6px; font-size: 14px; }
+.gloss-card p { margin: 0 0 6px; font-size: 13px; line-height: 1.55; }
+.gloss-card .g-short { color: var(--text-primary); }
+.gloss-card .g-detail { color: var(--text-secondary); }
+.gloss-card .g-rule {
+  color: var(--text-muted);
+  font-family: var(--mono);
+  font-size: 11px;
+  border-left: 2px solid var(--border-strong);
+  padding-left: 8px;
+}
+.gloss-card .g-links { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; }

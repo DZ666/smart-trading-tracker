@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import cytoscape from "cytoscape";
+import { Term } from "./term";
 
 export interface GraphNode {
   address: string;
@@ -277,7 +278,7 @@ export function FlowGraph({
         {(["dev", "bundler", "sniper", "organic"] as const).map((role) => (
           <span className="item" key={role}>
             <span className="swatch" style={{ background: ROLE_COLOR[role] }} />
-            {role === "organic" ? "органика / без роли" : role}
+            <Term id={`role.${role}`}>{role === "organic" ? "органика / без роли" : role}</Term>
           </span>
         ))}
         <span className="item">

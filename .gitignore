@@ -6,7 +6,10 @@ dist/
 !.env.example
 *.log
 coverage/
-data/
+# Только каталог данных в корне. Без ведущего слэша этот шаблон ловил
+# любой каталог data/ на любой глубине — и вырезал из репозитория
+# страницу дашборда apps/dashboard/src/app/data.
+/data/
 research/data/*
 !research/data/.gitkeep
 *.key

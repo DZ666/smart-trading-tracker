@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
+    "@stt/core": "workspace:*",
     "@tanstack/react-query": "^5.62.11",
     "cytoscape": "^3.31.0",
     "lightweight-charts": "^4.2.2",

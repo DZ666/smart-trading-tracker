@@ -5,6 +5,7 @@ import { ClusterGraph } from "@/components/cluster-graph";
 import { MetricsChart } from "@/components/metrics-chart";
 
 export const dynamic = "force-dynamic";
+import { Term } from "@/components/term";
 
 export default async function ClusterPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -47,7 +48,7 @@ export default async function ClusterPage({ params }: { params: Promise<{ id: st
       <div className="scroll">
         <table>
           <thead>
-            <tr><th>адрес</th><th>роль</th><th className="num">сделок</th><th>первое финансирование</th></tr>
+            <tr><th>адрес</th><th>роль</th><th className="num">сделок</th><th><Term id="edge.funding">первое финансирование</Term></th></tr>
           </thead>
           <tbody>
             {wallets.map((w) => (
@@ -57,7 +58,7 @@ export default async function ClusterPage({ params }: { params: Promise<{ id: st
                     {w.wallet}
                   </a>
                 </td>
-                <td>{w.role ? <span className={`badge ${w.role}`}>{w.role}</span> : "—"}</td>
+                <td>{w.role ? <Term id={`role.${w.role}`}><span className={`badge ${w.role}`}>{w.role}</span></Term> : "—"}</td>
                 <td className="num">{w.trades}</td>
                 <td className="mono-sm">{w.first_seen?.slice(0, 19) ?? "—"}</td>
               </tr>
@@ -71,8 +72,8 @@ export default async function ClusterPage({ params }: { params: Promise<{ id: st
         <table>
           <thead>
             <tr>
-              <th>mint</th><th>тикер</th><th>создан</th><th>мигрировал</th>
-              <th className="num">пик ×</th><th className="num">PnL кластера</th>
+              <th><Term id="mint">mint</Term></th><th>тикер</th><th>создан</th><th><Term id="migration">мигрировал</Term></th>
+              <th className="num"><Term id="peak-multiple">пик ×</Term></th><th className="num"><Term id="realized-pnl">PnL кластера</Term></th>
             </tr>
           </thead>
           <tbody>

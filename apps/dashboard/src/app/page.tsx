@@ -2,6 +2,7 @@ import Link from "next/link";
 import { listClusters } from "@/lib/queries";
 import { pct, sol } from "@/lib/db";
 import { Sparkline } from "@/components/sparkline";
+import { Term } from "@/components/term";
 
 export const dynamic = "force-dynamic";
 
@@ -43,19 +44,19 @@ export default async function ClustersPage({
           <table>
             <thead>
               <tr>
-                <th>ранг</th>
-                <th>кластер</th>
+                <th><Term id="rank">ранг</Term></th>
+                <th><Term id="cluster">кластер</Term></th>
                 <th className="num">кошельков</th>
-                <th className="num">запусков</th>
-                <th className="num">входов</th>
-                <th className="num">миграция</th>
-                <th className="num">пик ×</th>
-                <th className="num">до пика</th>
-                <th className="num">выход ×</th>
-                <th className="num">supply</th>
-                <th className="num">rug</th>
-                <th className="num">PnL SOL</th>
-                <th className="num">win</th>
+                <th className="num"><Term id="launch">запусков</Term></th>
+                <th className="num"><Term id="early-entry">входов</Term></th>
+                <th className="num"><Term id="migration-rate">миграция</Term></th>
+                <th className="num"><Term id="peak-multiple">пик ×</Term></th>
+                <th className="num"><Term id="time-to-peak">до пика</Term></th>
+                <th className="num"><Term id="dev-exit-multiple">выход ×</Term></th>
+                <th className="num"><Term id="bundle-supply">supply</Term></th>
+                <th className="num"><Term id="rug-rate">rug</Term></th>
+                <th className="num"><Term id="realized-pnl">PnL SOL</Term></th>
+                <th className="num"><Term id="win-rate">win</Term></th>
                 <th>история</th>
                 <th>статус</th>
               </tr>

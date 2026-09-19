@@ -5,6 +5,7 @@ import {
 import { sol } from "@/lib/db";
 import { FlowSankey } from "@/components/flow-sankey";
 import { FlowExplorer } from "@/components/flow-explorer";
+import { Term } from "@/components/term";
 
 export const dynamic = "force-dynamic";
 
@@ -81,17 +82,17 @@ export default async function FlowsPage({
 
       <div className="grid cols-3" style={{ marginBottom: 16 }}>
         <div className="panel stat">
-          <span className="label">пришло извне</span>
+          <span className="label"><Term id="inflow">пришло извне</Term></span>
           <span className="value">{sol(summary.inflow, 2)} SOL</span>
           <span className="hint">от {summary.sources} адресов</span>
         </div>
         <div className="panel stat">
-          <span className="label">внутри команды</span>
+          <span className="label"><Term id="internal">внутри команды</Term></span>
           <span className="value">{sol(summary.internal, 2)} SOL</span>
           <span className="hint">{summary.members} кошельков</span>
         </div>
         <div className="panel stat">
-          <span className="label">ушло наружу</span>
+          <span className="label"><Term id="outflow">ушло наружу</Term></span>
           <span className="value">{sol(summary.outflow, 2)} SOL</span>
           <span className="hint">на {summary.destinations} адресов</span>
         </div>
@@ -104,9 +105,11 @@ export default async function FlowsPage({
 
       <h2>Кто кому и через какие транзакции</h2>
       <p className="sub" style={{ marginBottom: 12 }}>
-        Кластер {clusterId.slice(0, 16)} · {wallets.length} кошельков
+        <Term id="cluster">Кластер</Term> {clusterId.slice(0, 16)} · {wallets.length} кошельков
         {Object.entries(byRole).map(([role, n]) => (
-          <span key={role} className={`badge ${role}`} style={{ marginLeft: 8 }}>{role} {n}</span>
+          <Term key={role} id={`role.${role}`}>
+            <span className={`badge ${role}`} style={{ marginLeft: 8 }}>{role} {n}</span>
+          </Term>
         ))}
         {" · "}
         <Link href={`/cluster/${clusterId}`}>карточка кластера</Link>

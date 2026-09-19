@@ -4,6 +4,7 @@ import { sol } from "@/lib/db";
 import { TokenChart } from "@/components/token-chart";
 
 export const dynamic = "force-dynamic";
+import { Term } from "@/components/term";
 
 /**
  * Разбор токена — самый важный экран дашборда (раздел 12.2 ТЗ).
@@ -65,7 +66,7 @@ export default async function TokenPage({ params }: { params: Promise<{ mint: st
       <h2>Сигналы ({signals.length})</h2>
       <table>
         <thead>
-          <tr><th>время</th><th>тип</th><th>кластер</th><th className="num">задержка</th><th>решение</th></tr>
+          <tr><th>время</th><th><Term id="signal">тип</Term></th><th><Term id="cluster">кластер</Term></th><th className="num">задержка</th><th>решение</th></tr>
         </thead>
         <tbody>
           {signals.map((s, i) => (
@@ -85,7 +86,7 @@ export default async function TokenPage({ params }: { params: Promise<{ mint: st
       <table>
         <thead>
           <tr>
-            <th>id</th><th>режим</th><th>состояние</th><th className="num">вход SOL</th>
+            <th>id</th><th><Term id="mode.live">режим</Term></th><th>состояние</th><th className="num">вход SOL</th>
             <th className="num">получено SOL</th><th>открыта</th><th>закрыта</th><th>правило</th>
           </tr>
         </thead>
@@ -113,7 +114,7 @@ export default async function TokenPage({ params }: { params: Promise<{ mint: st
       <div className="scroll">
         <table>
           <thead>
-            <tr><th>время</th><th>кошелёк</th><th>роль</th><th>сторона</th><th className="num">SOL</th><th>кластер</th></tr>
+            <tr><th>время</th><th>кошелёк</th><th>роль</th><th>сторона</th><th className="num">SOL</th><th><Term id="cluster">кластер</Term></th></tr>
           </thead>
           <tbody>
             {trades.slice(0, 500).map((t, i) => (
