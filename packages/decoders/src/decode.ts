@@ -2,7 +2,7 @@ import { PROGRAM_IDS, PROGRAM_TO_VENUE, SYSTEM_ADDRESSES, priceScaled, type Venu
 import type { BlockTransaction, ParsedInstruction, TokenBalance } from "@stt/providers";
 import { BorshReader, matchesDiscriminator } from "./anchor.js";
 import { decodeBase58 } from "./base58.js";
-import { DISC, SPL_TOKEN_IX, SYSTEM_IX } from "./discriminators.js";
+import { ANCHOR_EVENT_CPI, DISC, SPL_TOKEN_IX, SYSTEM_IX } from "./discriminators.js";
 
 export interface DecodedCreate {
   ixIndex: number;
@@ -213,17 +213,40 @@ interface SwapHint {
   venue: Venue;
 }
 
+/**
+ * Инструкции pump.fun, которые торговлей не являются. Всё остальное,
+ * что вызывает программа лончпада, считаем кандидатом в свопы: имена
+ * инструкций меняются (buy -> buy_v2, create -> create_v2), а вот то,
+ * что при свопе у трейдера меняются балансы SOL и токена, — нет.
+ */
+const PUMP_NON_SWAP: readonly Uint8Array[] = [
+  ANCHOR_EVENT_CPI,
+  DISC.PUMP_CREATE, DISC.PUMP_CREATE_V2, DISC.PUMP_MIGRATE,
+  DISC.PUMP_EXTEND_ACCOUNT, DISC.PUMP_COLLECT_CREATOR_FEE, DISC.PUMP_COLLECT_CREATOR_FEE_V2,
+  DISC.PUMP_CLOSE_VOLUME_ACC, DISC.PUMP_INIT_VOLUME_ACC, DISC.PUMP_SYNC_VOLUME_ACC,
+];
+
 function swapHint(ix: ParsedInstruction, data: Uint8Array): SwapHint | null {
   const venue = PROGRAM_TO_VENUE[ix.programId];
   if (!venue) return null;
+
   if (ix.programId === PROGRAM_IDS.PUMP_FUN || ix.programId === PROGRAM_IDS.PUMP_SWAP) {
-    if (matchesDiscriminator(data, DISC.PUMP_BUY)) return { side: "buy", venue };
-    if (matchesDiscriminator(data, DISC.PUMP_SELL)) return { side: "sell", venue };
-    return null;
+    if (matchesDiscriminator(data, DISC.PUMP_BUY) || matchesDiscriminator(data, DISC.PUMP_BUY_V2)) {
+      return { side: "buy", venue };
+    }
+    if (matchesDiscriminator(data, DISC.PUMP_SELL) || matchesDiscriminator(data, DISC.PUMP_SELL_V2)) {
+      return { side: "sell", venue };
+    }
+    if (PUMP_NON_SWAP.some((d) => matchesDiscriminator(data, d))) return null;
+    // Незнакомая инструкция лончпада: не отбрасываем, а проверяем по
+    // балансам. Направление всё равно определяется знаком дельты токена,
+    // так что дискриминатор тут был лишь подсказкой.
+    return { side: "buy", venue };
   }
+
   // Raydium и Meteora — не Anchor-программы с общими именами инструкций,
   // поэтому направление и суммы берём из балансов: они не врут независимо
-  // от версии программы. Сам факт свопа определяем по наличию программы.
+  // от версии программы.
   return { side: "buy", venue };
 }
 

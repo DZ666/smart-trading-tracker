@@ -4,7 +4,7 @@ import { PROGRAM_IDS, SYSTEM_ADDRESSES } from "@stt/core";
 import type { BlockTransaction, ParsedInstruction } from "@stt/providers";
 import { decodeBase58, encodeBase58 } from "./base58.ts";
 import { anchorDiscriminator } from "./anchor.ts";
-import { DISC } from "./discriminators.ts";
+import { ANCHOR_EVENT_CPI, DISC } from "./discriminators.ts";
 import { decodeTransaction } from "./decode.ts";
 
 const MINT = "MintAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
@@ -298,4 +298,79 @@ test("jito tip и priority fee вычленяются из комиссии", ()
   const d = decodeTransaction(t);
   assert.equal(d.jitoTipLamports, 100_000n);
   assert.equal(d.priorityFeeLamports, 50_000n);
+});
+
+test("buy_v2: новая версия инструкции торговли распознаётся", () => {
+  const t = tx({
+    accountKeys: [TRADER, MINT, TOKEN_ACCOUNT],
+    preBalances: [1_000_000_000n, 0n, 0n],
+    postBalances: [899_995_000n, 0n, 0n],
+    postTokenBalances: [{ accountIndex: 2, mint: MINT, owner: TRADER, amount: 500n, decimals: 6 }],
+    instructions: [
+      {
+        index: 0,
+        programId: PROGRAM_IDS.PUMP_FUN,
+        accounts: ["global", "fee", MINT, "curve", "assoc", TOKEN_ACCOUNT, TRADER],
+        data: ixData(DISC.PUMP_BUY_V2, [...u64le(500n), ...u64le(100_000_000n)]),
+        isInner: false,
+        outerIndex: 0,
+      },
+    ],
+  });
+  const s = decodeTransaction(t).swaps[0];
+  assert.equal(s?.side, "buy");
+  assert.equal(s?.solLamports, 100_000_000n);
+});
+
+test("неизвестная инструкция торговли ловится по балансам", () => {
+  const t = tx({
+    accountKeys: [TRADER, MINT, TOKEN_ACCOUNT],
+    preBalances: [1_000_000_000n, 0n, 0n],
+    postBalances: [1_299_995_000n, 0n, 0n],
+    preTokenBalances: [{ accountIndex: 2, mint: MINT, owner: TRADER, amount: 900n, decimals: 6 }],
+    postTokenBalances: [{ accountIndex: 2, mint: MINT, owner: TRADER, amount: 0n, decimals: 6 }],
+    instructions: [
+      {
+        index: 0,
+        programId: PROGRAM_IDS.PUMP_FUN,
+        accounts: ["global", "fee", MINT, TRADER],
+        data: ixData(new Uint8Array([7, 7, 7, 7, 7, 7, 7, 7])),
+        isInner: false,
+        outerIndex: 0,
+      },
+    ],
+  });
+  const s = decodeTransaction(t).swaps[0];
+  assert.equal(s?.side, "sell", "направление берётся из знака дельты токена");
+  assert.equal(s?.solLamports, 300_000_000n);
+});
+
+test("служебные инструкции свопами не считаются", () => {
+  for (const disc of [DISC.PUMP_EXTEND_ACCOUNT, DISC.PUMP_COLLECT_CREATOR_FEE, DISC.PUMP_SYNC_VOLUME_ACC]) {
+    const t = tx({
+      accountKeys: [TRADER, MINT, TOKEN_ACCOUNT],
+      preBalances: [1_000_000_000n, 0n, 0n],
+      postBalances: [1_000_500_000n, 0n, 0n],
+      postTokenBalances: [{ accountIndex: 2, mint: MINT, owner: TRADER, amount: 10n, decimals: 6 }],
+      instructions: [
+        { index: 0, programId: PROGRAM_IDS.PUMP_FUN, accounts: [MINT, TRADER],
+          data: ixData(disc), isInner: false, outerIndex: 0 },
+      ],
+    });
+    assert.equal(decodeTransaction(t).swaps.length, 0, "сбор комиссии и бухгалтерия — не торговля");
+  }
+});
+
+test("обёртка Anchor-события не считается свопом", () => {
+  const t = tx({
+    accountKeys: [TRADER, MINT, TOKEN_ACCOUNT],
+    preBalances: [1_000_000_000n, 0n, 0n],
+    postBalances: [900_000_000n, 0n, 0n],
+    postTokenBalances: [{ accountIndex: 2, mint: MINT, owner: TRADER, amount: 100n, decimals: 6 }],
+    instructions: [
+      { index: 0, programId: PROGRAM_IDS.PUMP_FUN, accounts: ["evt"],
+        data: ixData(ANCHOR_EVENT_CPI, [1, 2, 3]), isInner: true, outerIndex: 0 },
+    ],
+  });
+  assert.equal(decodeTransaction(t).swaps.length, 0);
 });
