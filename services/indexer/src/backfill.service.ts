@@ -5,8 +5,8 @@ import type { RpcProvider } from "@stt/providers";
 import { markGapFilled, pendingGapCount, takeGaps, writeDecodedBatch } from "./db-facade.js";
 import { RPC } from "./tokens.js";
 
-const BATCH = 5;
-const IDLE_MS = 2000;
+const BATCH = 1;
+const IDLE_MS = 10000;
 
 /**
  * Раздел 4 ТЗ: пропущенные слоты добираются обычным RPC getBlock.
@@ -29,7 +29,7 @@ export class BackfillService implements OnApplicationBootstrap, OnApplicationShu
     this.running = false;
   }
 
-  private async loop(): Promise<void> {
+ private async loop(): Promise<void> {
     while (this.running) {
       try {
         gapQueueSize.set(await pendingGapCount());
@@ -38,7 +38,12 @@ export class BackfillService implements OnApplicationBootstrap, OnApplicationShu
           await new Promise((r) => setTimeout(r, IDLE_MS));
           continue;
         }
-        for (const slot of slots) await this.fillSlot(slot);
+        for (const slot of slots) {
+          await this.fillSlot(slot);
+          // 👇 Искусственная пауза 3 секунды после каждого вызова getBlock,
+          // чтобы бесплатный тариф Shyft успевал сбрасывать секундные лимиты (Rate Limits)
+          await new Promise((r) => setTimeout(r, 3000));
+        }
       } catch (err) {
         this.log.error(`бэкфилл упал: ${String(err)}`);
         await new Promise((r) => setTimeout(r, IDLE_MS));

@@ -79,7 +79,7 @@ export class JsonRpcProvider implements RpcProvider {
           {
             encoding: "json",
             transactionDetails: "full",
-            maxSupportedTransactionVersion: 0,
+            maxSupportedTransactionVersion: 1,
             rewards: false,
             commitment: opts.commitment ?? "confirmed",
           },
@@ -99,7 +99,7 @@ export class JsonRpcProvider implements RpcProvider {
   async getTransaction(signature: string, opts: RpcRequestOptions = {}): Promise<BlockTransaction | null> {
     const tx = await this.call<RawTx | null>(
       "getTransaction",
-      [signature, { encoding: "json", maxSupportedTransactionVersion: 0, commitment: opts.commitment ?? "confirmed" }],
+      [signature, { encoding: "json", maxSupportedTransactionVersion: 1, commitment: opts.commitment ?? "confirmed" }],
       opts.signal,
     );
     if (!tx) return null;
