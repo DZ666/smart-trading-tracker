@@ -87,6 +87,7 @@ async function main(): Promise<void> {
   const pumpDisc = new Map<string, number>();
   let txTotal = 0;
   let failedBlocks = 0;
+  let readBlocks = 0;
   let txTracked = 0;
   let decodedCreates = 0;
   let realMintCreations = 0;
@@ -137,6 +138,7 @@ async function main(): Promise<void> {
 
     for (const txs of results) {
       if (!txs) continue;
+      readBlocks++;
       txTotal += txs.length;
 
       for (const tx of txs) {
@@ -177,6 +179,7 @@ async function main(): Promise<void> {
   process.stderr.write("\n");
 
   console.log(`\n=== Транзакции ===`);
+  console.log(`блоков прочитано:      ${readBlocks} из ${blocks}`);
   console.log(`всего в блоках:        ${txTotal}`);
   console.log(`с нашими программами:  ${txTracked} (${pct(txTracked, txTotal)})`);
 
@@ -209,15 +212,29 @@ async function main(): Promise<void> {
   console.log(`  инструкций create/create_v2:        ${byDisc}`);
   console.log(`  распознано декодером:              ${decodedCreates}`);
 
-  if (mintCreationsWithPump > decodedCreates) {
+  // Выводы имеют смысл только на полноценной выборке. Если половина
+  // блоков не прочитана, ноль созданий означает «данных нет», а не
+  // «декодер не работает» — и сказать это надо прямо, иначе вывод
+  // уведёт в ложном направлении.
+  const sampleIsThin = readBlocks < blocks / 2;
+
+  if (sampleIsThin) {
+    console.log(
+      `\nВЫБОРКА НЕПОЛНАЯ: прочитано ${readBlocks} блоков из ${blocks}. ` +
+        `Выводы по ней делать нельзя.\n` +
+        `Почти всегда это конкуренция за лимит узла с работающим индексером: ` +
+        `остановите стек (Ctrl+C в окне pnpm start) и повторите.`,
+    );
+  } else if (mintCreationsWithPump > decodedCreates) {
     console.log(
       `\nПРОБЛЕМА: pump.fun создал ${mintCreationsWithPump} токенов, декодер узнал ${decodedCreates}. ` +
         `Инструкция создания изменилась или разошёлся разбор её аккаунтов.`,
     );
   } else if (realMintCreations === 0) {
+    const seconds = Math.round(readBlocks * 0.4);
     console.log(
-      `\nВ выборке вообще нет создания минтов — ни одним лончпадом. Для 15 блоков ` +
-        `(это ~6 секунд цепи) такое бывает; прогоните с --blocks=60.`,
+      `\nВ выборке нет создания минтов ни одним лончпадом. ${readBlocks} блоков — ` +
+        `это около ${seconds} секунд цепи; чтобы судить уверенно, нужно хотя бы 60 блоков.`,
     );
   } else {
     console.log(`\nСоздания токенов распознаются корректно.`);
