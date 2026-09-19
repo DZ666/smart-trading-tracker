@@ -94,70 +94,85 @@ async function main(): Promise<void> {
   let decodedTransfers = 0;
   const swapVenues = new Map<string, number>();
 
-  // Берём блоки с отступом от головы: свежайшие ещё могут быть неполными.
-  for (let i = 0; i < blocks; i++) {
-    const slot = head - 40 - i;
-    process.stderr.write(`блок ${slot}... `);
-    let txs: BlockTransaction[] | null;
-    const started = Date.now();
+  // Блоки качаются параллельно: каждый — мегабайт-другой JSON, и
+  // последовательная загрузка упирается не в лимит запросов, а в сеть.
+  // Общий темп всё равно держит RateLimiter внутри провайдера.
+  const concurrency = Number(process.argv.find((a) => a.startsWith("--concurrency="))?.split("=")[1] ?? 5);
+  const slots = Array.from({ length: blocks }, (_, i) => head - 40 - i);
+  const started = Date.now();
+  let done = 0;
+
+  const fetchBlock = async (slot: number): Promise<BlockTransaction[] | null> => {
     try {
-      txs = await withTimeout(rpc.getBlock(slot), 25_000, `getBlock ${slot}`);
+      const txs = await withTimeout(rpc.getBlock(slot), 25_000, `getBlock ${slot}`);
+      failedBlocks = 0;
+      return txs;
     } catch (err) {
-      console.error(`ошибка за ${((Date.now() - started) / 1000).toFixed(1)}с: ${String(err)}`);
       failedBlocks++;
-      if (failedBlocks >= 3) {
-        console.error(
-          `\nТри блока подряд не прочитаны. Обычная причина — лимит узла делится ` +
-            `с работающим индексером: остановите стек (Ctrl+C) и запустите диагностику одну.`,
-        );
-        break;
-      }
-      continue;
+      process.stderr.write(`блок ${slot}: ${String(err)}\n`);
+      return null;
+    } finally {
+      done++;
+      const rate = done / Math.max(1, (Date.now() - started) / 1000);
+      process.stderr.write(
+        `\r${done}/${blocks} блоков, ${rate.toFixed(1)}/с, осталось ~${Math.max(0, Math.round((blocks - done) / Math.max(rate, 0.01)))}с   `,
+      );
     }
-    failedBlocks = 0;
-    if (!txs) {
-      process.stderr.write("пропущенный слот\n");
-      continue;
-    }
-    process.stderr.write(`${txs.length} транзакций\n`);
-    txTotal += txs.length;
+  };
 
-    for (const tx of txs) {
-      const programs = new Set(tx.programIds);
-      let tracked = false;
-      for (const [id, venue] of Object.entries(PROGRAM_TO_VENUE)) {
-        if (programs.has(id)) {
-          byProgram.set(venue, (byProgram.get(venue) ?? 0) + 1);
-          tracked = true;
+  for (let offset = 0; offset < slots.length; offset += concurrency) {
+    const group = slots.slice(offset, offset + concurrency);
+    const results = await Promise.all(group.map(fetchBlock));
+
+    if (failedBlocks >= 3) {
+      process.stderr.write("\n");
+      console.error(
+        `Три блока подряд не прочитаны. Обычная причина — лимит узла делится ` +
+          `с работающим индексером: остановите стек (Ctrl+C) и запустите диагностику одну.`,
+      );
+      break;
+    }
+
+    for (const txs of results) {
+      if (!txs) continue;
+      txTotal += txs.length;
+
+      for (const tx of txs) {
+        const programs = new Set(tx.programIds);
+        let tracked = false;
+        for (const [id, venue] of Object.entries(PROGRAM_TO_VENUE)) {
+          if (programs.has(id)) {
+            byProgram.set(venue, (byProgram.get(venue) ?? 0) + 1);
+            tracked = true;
+          }
         }
-      }
-      if (!tracked) continue;
-      txTracked++;
+        if (!tracked) continue;
+        txTracked++;
 
-      // Какие инструкции pump.fun реально встречаются
-      for (const ix of tx.instructions) {
-        if (ix.programId !== PROGRAM_IDS.PUMP_FUN) continue;
-        try {
-          const data = decodeBase58(ix.data);
-          const key = hex(data);
-          pumpDisc.set(key, (pumpDisc.get(key) ?? 0) + 1);
-          if (key === hex(DISC.PUMP_BUY) || key === hex(DISC.PUMP_SELL)) pumpSwapInstructions++;
-        } catch { /* не base58 — пропускаем */ }
-      }
+        for (const ix of tx.instructions) {
+          if (ix.programId !== PROGRAM_IDS.PUMP_FUN) continue;
+          try {
+            const data = decodeBase58(ix.data);
+            const key = hex(data);
+            pumpDisc.set(key, (pumpDisc.get(key) ?? 0) + 1);
+            if (key === hex(DISC.PUMP_BUY) || key === hex(DISC.PUMP_SELL)) pumpSwapInstructions++;
+          } catch { /* не base58 — пропускаем */ }
+        }
 
-      // Ground truth: токен родился, если в транзакции есть InitializeMint.
-      if (createsMintAccount(tx)) {
-        realMintCreations++;
-        if (programs.has(PROGRAM_IDS.PUMP_FUN)) mintCreationsWithPump++;
-      }
+        if (createsMintAccount(tx)) {
+          realMintCreations++;
+          if (programs.has(PROGRAM_IDS.PUMP_FUN)) mintCreationsWithPump++;
+        }
 
-      const decoded = decodeTransaction(tx);
-      decodedCreates += decoded.creates.length;
-      decodedSwaps += decoded.swaps.length;
-      decodedTransfers += decoded.transfers.length;
-      for (const s of decoded.swaps) swapVenues.set(s.venue, (swapVenues.get(s.venue) ?? 0) + 1);
+        const decoded = decodeTransaction(tx);
+        decodedCreates += decoded.creates.length;
+        decodedSwaps += decoded.swaps.length;
+        decodedTransfers += decoded.transfers.length;
+        for (const sw of decoded.swaps) swapVenues.set(sw.venue, (swapVenues.get(sw.venue) ?? 0) + 1);
+      }
     }
   }
+  process.stderr.write("\n");
 
   console.log(`\n=== Транзакции ===`);
   console.log(`всего в блоках:        ${txTotal}`);
