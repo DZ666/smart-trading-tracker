@@ -12,15 +12,15 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="ru">
       <body>
         <nav>
-          <b>stt</b>
+          <span className="brand">smart-trading-tracker</span>
           <Link href="/data">Данные</Link>
           <Link href="/">Кластеры</Link>
-          <Link href="/signals">Лента сигналов</Link>
+          <Link href="/flows">Потоки денег</Link>
+          <Link href="/signals">Сигналы</Link>
           <Link href="/positions">Позиции и PnL</Link>
           <Link href="/backtest">Бэктест</Link>
-          <span className="muted" style={{ marginLeft: "auto" }}>
-            только через VPN или SSH-туннель
-          </span>
+          <span className="spacer" />
+          <span className="note">доступ только через VPN или SSH-туннель</span>
         </nav>
         <main>{children}</main>
       </body>

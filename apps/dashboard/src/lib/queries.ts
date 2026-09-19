@@ -283,3 +283,138 @@ export async function sampleTrades(limit = 50) {
     [limit],
   );
 }
+
+// --------------------------------------------------------------- потоки
+
+export interface FlowNode {
+  address: string;
+  role: string | null;
+  cluster_id: string | null;
+  label: string | null;
+  is_excluded: boolean;
+  /** сколько SOL пришло и ушло — размер узла */
+  in_sol: string;
+  out_sol: string;
+}
+
+export interface FlowEdge {
+  src: string;
+  dst: string;
+  sol: string;
+  transfers: number;
+  first_at: string;
+  last_at: string;
+}
+
+/**
+ * Движение SOL вокруг кластера: кто его финансировал, как деньги
+ * расходились между кошельками команды и куда уходили дальше.
+ *
+ * Берём только нативные переводы: именно они показывают подготовку к
+ * запуску — пополнение свежего кошелька перед созданием токена. Токен-
+ * трансферы это другой сюжет (вывод supply), он живёт на разборе токена.
+ */
+export async function clusterMoneyFlows(clusterId: string, limit = 400) {
+  const edges = await query<FlowEdge>(
+    `WITH member AS (SELECT wallet FROM cluster_member WHERE cluster_id = $1)
+     SELECT t.src, t.dst,
+            SUM(t.amount)::text          AS sol,
+            COUNT(*)::int                AS transfers,
+            MIN(t.block_time)::text      AS first_at,
+            MAX(t.block_time)::text      AS last_at
+       FROM transfer t
+      WHERE t.mint = 'native'
+        AND (t.src IN (SELECT wallet FROM member) OR t.dst IN (SELECT wallet FROM member))
+      GROUP BY t.src, t.dst
+      HAVING SUM(t.amount) > 0
+      ORDER BY SUM(t.amount) DESC
+      LIMIT $2`,
+    [clusterId, limit],
+  );
+
+  const addresses = [...new Set(edges.flatMap((e) => [e.src, e.dst]))];
+  const nodes = addresses.length
+    ? await query<FlowNode>(
+        `SELECT a.address,
+                (SELECT role FROM token_role r WHERE r.wallet = a.address
+                  ORDER BY CASE role WHEN 'dev' THEN 0 WHEN 'bundler' THEN 1
+                                     WHEN 'sniper' THEN 2 ELSE 3 END LIMIT 1) AS role,
+                (SELECT cluster_id FROM cluster_member m WHERE m.wallet = a.address LIMIT 1) AS cluster_id,
+                w.label,
+                COALESCE(w.is_excluded, false) AS is_excluded,
+                COALESCE((SELECT SUM(amount) FROM transfer WHERE dst = a.address AND mint = 'native'), 0)::text AS in_sol,
+                COALESCE((SELECT SUM(amount) FROM transfer WHERE src = a.address AND mint = 'native'), 0)::text AS out_sol
+           FROM unnest($1::text[]) AS a(address)
+           LEFT JOIN wallet w ON w.address = a.address`,
+        [addresses],
+      )
+    : [];
+
+  return { nodes, edges };
+}
+
+/** Конкретные транзакции за выбранным ребром — «через какие транзакции». */
+export async function flowTransactions(src: string, dst: string, limit = 100) {
+  return query<{
+    signature: string; amount: string; slot: string; block_time: string; mint: string;
+  }>(
+    `SELECT signature, amount::text, slot::text, block_time::text, mint
+       FROM transfer
+      WHERE src = $1 AND dst = $2 AND mint = 'native'
+      ORDER BY block_time DESC
+      LIMIT $3`,
+    [src, dst, limit],
+  );
+}
+
+/**
+ * Сводка по кластеру для Sankey: откуда деньги пришли, сколько осталось
+ * внутри команды, куда ушли. Три колонки — источники, команда, получатели.
+ */
+export async function clusterFlowSummary(clusterId: string) {
+  const [row] = await query<{
+    inflow: string; outflow: string; internal: string;
+    sources: number; destinations: number; members: number;
+  }>(
+    `WITH member AS (SELECT wallet FROM cluster_member WHERE cluster_id = $1),
+     flows AS (
+       SELECT t.src, t.dst, t.amount,
+              t.src IN (SELECT wallet FROM member) AS from_member,
+              t.dst IN (SELECT wallet FROM member) AS to_member
+         FROM transfer t
+        WHERE t.mint = 'native'
+          AND (t.src IN (SELECT wallet FROM member) OR t.dst IN (SELECT wallet FROM member))
+     )
+     SELECT COALESCE(SUM(amount) FILTER (WHERE to_member AND NOT from_member), 0)::text AS inflow,
+            COALESCE(SUM(amount) FILTER (WHERE from_member AND NOT to_member), 0)::text AS outflow,
+            COALESCE(SUM(amount) FILTER (WHERE from_member AND to_member), 0)::text     AS internal,
+            COUNT(DISTINCT src) FILTER (WHERE NOT from_member)::int                     AS sources,
+            COUNT(DISTINCT dst) FILTER (WHERE NOT to_member)::int                       AS destinations,
+            (SELECT COUNT(*) FROM member)::int                                          AS members
+       FROM flows`,
+    [clusterId],
+  );
+  return row ?? {
+    inflow: "0", outflow: "0", internal: "0", sources: 0, destinations: 0, members: 0,
+  };
+}
+
+/** Кластеры, по которым вообще есть что показывать в потоках. */
+export async function clustersWithFlows(limit = 60) {
+  return query<{ cluster_id: string; member_count: number; transfers: string; sol: string; rank: number | null }>(
+    `WITH latest AS (SELECT MAX(computed_at) AS at FROM cluster_score)
+     SELECT c.id AS cluster_id, c.member_count,
+            COUNT(t.signature)::text AS transfers,
+            COALESCE(SUM(t.amount), 0)::text AS sol,
+            (SELECT rank FROM cluster_score s, latest
+              WHERE s.cluster_id = c.id AND s.computed_at = latest.at) AS rank
+       FROM cluster c
+       JOIN cluster_member m ON m.cluster_id = c.id
+       LEFT JOIN transfer t ON (t.src = m.wallet OR t.dst = m.wallet) AND t.mint = 'native'
+      GROUP BY c.id, c.member_count
+     HAVING COUNT(t.signature) > 0
+      ORDER BY SUM(t.amount) DESC NULLS LAST
+      LIMIT $1`,
+    [limit],
+  );
+}
