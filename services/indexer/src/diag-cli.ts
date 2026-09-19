@@ -1,7 +1,7 @@
 import { ENV_FILE } from "@stt/config";
 import { PROGRAM_IDS, PROGRAM_TO_VENUE } from "@stt/core";
 import { decodeBase58, decodeTransaction, DISC } from "@stt/decoders";
-import { createRpcProvider } from "@stt/providers";
+import { createRpcProvider, JsonRpcProvider } from "@stt/providers";
 import type { BlockTransaction } from "@stt/providers";
 
 /**
@@ -22,20 +22,41 @@ function hex(bytes: Uint8Array): string {
   return [...bytes.subarray(0, 8)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+/** Без явного таймаута зависший запрос выглядит как зависшая программа. */
+async function withTimeout<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
+  let timer: NodeJS.Timeout;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${what}: нет ответа за ${ms / 1000}с`)), ms);
+  });
+  try {
+    return await Promise.race([promise, timeout]);
+  } finally {
+    clearTimeout(timer!);
+  }
+}
+
 function pct(part: number, whole: number): string {
   return whole ? `${((part / whole) * 100).toFixed(1)}%` : "—";
 }
 
 async function main(): Promise<void> {
   const blocks = Number(process.argv.find((a) => a.startsWith("--blocks="))?.split("=")[1] ?? 3);
-  const rpc = createRpcProvider();
-  const head = await rpc.getSlot();
+  const rps = Number(process.argv.find((a) => a.startsWith("--rps="))?.split("=")[1] ?? 2);
+
+  // Диагностика ходит в тот же узел, что и работающий индексер, и делит
+  // с ним один лимит. Поэтому берём заведомо скромную скорость: задача
+  // здесь — посмотреть на данные, а не догнать голову цепи.
+  const base = createRpcProvider();
+  const rpc = base instanceof JsonRpcProvider ? base.withRateLimit(rps) : base;
+
+  const head = await withTimeout(rpc.getSlot(), 20_000, "getSlot");
   console.log(ENV_FILE ? `конфиг: ${ENV_FILE}` : "конфиг: .env не найден, дефолты");
   console.log(`провайдер: ${rpc.name} (платный: ${rpc.isPaid}), голова цепи: ${head}\n`);
 
   const byProgram = new Map<string, number>();
   const pumpDisc = new Map<string, number>();
   let txTotal = 0;
+  let failedBlocks = 0;
   let txTracked = 0;
   let decodedCreates = 0;
   let decodedSwaps = 0;
@@ -47,12 +68,22 @@ async function main(): Promise<void> {
     const slot = head - 40 - i;
     process.stderr.write(`блок ${slot}... `);
     let txs: BlockTransaction[] | null;
+    const started = Date.now();
     try {
-      txs = await rpc.getBlock(slot);
+      txs = await withTimeout(rpc.getBlock(slot), 25_000, `getBlock ${slot}`);
     } catch (err) {
-      console.error(`ошибка: ${String(err)}`);
+      console.error(`ошибка за ${((Date.now() - started) / 1000).toFixed(1)}с: ${String(err)}`);
+      failedBlocks++;
+      if (failedBlocks >= 3) {
+        console.error(
+          `\nТри блока подряд не прочитаны. Обычная причина — лимит узла делится ` +
+            `с работающим индексером: остановите стек (Ctrl+C) и запустите диагностику одну.`,
+        );
+        break;
+      }
       continue;
     }
+    failedBlocks = 0;
     if (!txs) {
       process.stderr.write("пропущенный слот\n");
       continue;

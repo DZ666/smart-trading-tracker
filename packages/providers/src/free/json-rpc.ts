@@ -32,6 +32,15 @@ export class JsonRpcProvider implements RpcProvider {
     }
   }
 
+  /**
+   * Копия провайдера с другой скоростью. Нужна инструментам, которые
+   * ходят в тот же узел параллельно с сервисами и не должны отъедать
+   * их лимит.
+   */
+  withRateLimit(maxRps: number): JsonRpcProvider {
+    return new JsonRpcProvider(this.url, { maxRps, name: this.name, isPaid: this.isPaid });
+  }
+
   private async call<T>(method: string, params: unknown[], signal?: AbortSignal): Promise<T> {
     const maxAttempts = 5;
     let lastErr: unknown;
