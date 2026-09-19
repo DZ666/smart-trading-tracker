@@ -8,83 +8,106 @@ export interface Quote {
   /** цена SOL за единицу токена, масштабированное целое */
   price: bigint;
   slippageBps: number;
-  /** сырой ответ агрегатора — нужен для сборки транзакции */
-  raw: unknown;
-  source: "jupiter" | "unavailable";
+  priceImpactPct: number;
+  /** base64-транзакция; приходит только если передан taker */
+  transaction: string | null;
+  requestId: string | null;
+  source: "jupiter";
+}
+
+interface OrderResponse {
+  inAmount: string;
+  outAmount: string;
+  priceImpact?: string;
+  transaction?: string | null;
+  requestId?: string | null;
+  errorCode?: string;
+  errorMessage?: string;
 }
 
 /**
- * Котировка (раздел 8, шаг 3). Jupiter Quote API бесплатен и публичен,
- * поэтому он же используется и в paper-режиме: цены настоящие, а
- * исполнение симулируется. Это ровно то, чего требует раздел 9 —
- * «котировка запрашивается реально».
+ * Котировка и сборка транзакции (раздел 8, шаг 3).
  *
- * Прямые инструкции pump.fun bonding curve (быстрее и дешевле, пока токен
- * не мигрировал) — платная по latency оптимизация, которая требует чтения
- * аккаунта кривой на каждый вход. Отдельный модуль, включается после того,
- * как paper-режим покажет, что стратегия в принципе работает.
+ * Swap API v2: один запрос /order отдаёт и котировку, и уже собранную
+ * base64-транзакцию, если передать taker. Это на один сетевой раунд
+ * меньше, чем старая пара quote + swap, а в горячем пути каждый раунд
+ * стоит десятки миллисекунд.
+ *
+ * Без ключа Jupiter разрешает 0.5 запроса в секунду — для ресёрча
+ * хватает, для торговли нет. Ключ передаётся заголовком x-api-key.
+ *
+ * Прямые инструкции pump.fun bonding curve (быстрее и дешевле, пока
+ * токен не мигрировал) — отдельная оптимизация: она требует чтения
+ * аккаунта кривой на каждый вход и включается после того, как paper
+ * покажет, что стратегия вообще работает.
  */
 @Injectable()
 export class QuoteService {
   private readonly log = new Logger(QuoteService.name);
-  private readonly base = config().execution.jupiterQuoteUrl;
+  private readonly cfg = config().execution;
 
-  async quoteBuy(mint: string, lamports: bigint, slippageBps: number): Promise<Quote | null> {
-    return this.quote(SYSTEM_ADDRESSES.WSOL, mint, lamports, slippageBps, "buy");
+  private headers(): Record<string, string> {
+    return this.cfg.jupiterApiKey ? { "x-api-key": this.cfg.jupiterApiKey } : {};
   }
 
-  async quoteSell(mint: string, tokenAmount: bigint, slippageBps: number): Promise<Quote | null> {
-    return this.quote(mint, SYSTEM_ADDRESSES.WSOL, tokenAmount, slippageBps, "sell");
-  }
-
-  private async quote(
-    inputMint: string, outputMint: string, amount: bigint, slippageBps: number,
-    side: "buy" | "sell",
+  async quoteBuy(
+    mint: string, lamports: bigint, slippageBps: number, taker: string | null,
   ): Promise<Quote | null> {
-    const url =
-      `${this.base}/quote?inputMint=${inputMint}&outputMint=${outputMint}` +
-      `&amount=${amount}&slippageBps=${slippageBps}&onlyDirectRoutes=false`;
+    return this.order(SYSTEM_ADDRESSES.WSOL, mint, lamports, slippageBps, taker, "buy");
+  }
+
+  async quoteSell(
+    mint: string, tokenAmount: bigint, slippageBps: number, taker: string | null,
+  ): Promise<Quote | null> {
+    return this.order(mint, SYSTEM_ADDRESSES.WSOL, tokenAmount, slippageBps, taker, "sell");
+  }
+
+  private async order(
+    inputMint: string, outputMint: string, amount: bigint, slippageBps: number,
+    taker: string | null, side: "buy" | "sell",
+  ): Promise<Quote | null> {
+    const params = new URLSearchParams({
+      inputMint,
+      outputMint,
+      amount: amount.toString(),
+      slippageBps: String(slippageBps),
+    });
+    // Без taker ответ содержит только котировку — ровно то, что нужно
+    // в paper-режиме: цены настоящие, транзакция не собирается.
+    if (taker) params.set("taker", taker);
+    if (this.cfg.jitoTipLamports > 0n) params.set("jitoTipLamports", String(this.cfg.jitoTipLamports));
+
     try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(3000) });
-      if (!res.ok) return null;
-      const body = (await res.json()) as { inAmount: string; outAmount: string };
+      const res = await fetch(`${this.cfg.jupiterApiUrl}/swap/v2/order?${params.toString()}`, {
+        headers: this.headers(),
+        signal: AbortSignal.timeout(3000),
+      });
+      if (!res.ok) {
+        this.log.warn(`котировка ${side} ${outputMint}: HTTP ${res.status}`);
+        return null;
+      }
+      const body = (await res.json()) as OrderResponse;
+      if (body.errorCode) {
+        this.log.warn(`котировка ${side} ${outputMint}: ${body.errorCode} ${body.errorMessage ?? ""}`);
+        return null;
+      }
+
       const inAmount = BigInt(body.inAmount);
       const outAmount = BigInt(body.outAmount);
       if (outAmount === 0n) return null;
+
       return {
         inAmount,
         outAmount,
         price: side === "buy" ? priceScaled(inAmount, outAmount) : priceScaled(outAmount, inAmount),
         slippageBps,
-        raw: body,
+        priceImpactPct: Number(body.priceImpact ?? 0),
+        transaction: body.transaction ?? null,
+        requestId: body.requestId ?? null,
         source: "jupiter",
       };
     } catch (err) {
       this.log.warn(`котировка ${side} ${outputMint}: ${String(err)}`);
-      return null;
-    }
-  }
-
-  /** Сборка транзакции свопа: агрегатор отдаёт готовую, нам остаётся подписать. */
-  async buildSwapTransaction(quote: Quote, userPublicKey: string, tipLamports: bigint): Promise<string | null> {
-    try {
-      const res = await fetch(`${this.base}/swap`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          quoteResponse: quote.raw,
-          userPublicKey,
-          wrapAndUnwrapSol: true,
-          dynamicComputeUnitLimit: true,
-          prioritizationFeeLamports: tipLamports > 0n ? Number(tipLamports) : "auto",
-        }),
-        signal: AbortSignal.timeout(5000),
-      });
-      if (!res.ok) return null;
-      const body = (await res.json()) as { swapTransaction?: string };
-      return body.swapTransaction ?? null;
-    } catch (err) {
-      this.log.error(`сборка транзакции: ${String(err)}`);
       return null;
     }
   }

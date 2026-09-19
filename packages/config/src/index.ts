@@ -47,7 +47,8 @@ const schema = z.object({
   STOP_LOSS_PCT: numeric("50"),
   LIQUIDITY_DROP_PCT: numeric("60"),
   MIN_HOLD_SEC: numeric("3"),
-  JUPITER_QUOTE_URL: z.string().default("https://quote-api.jup.ag/v6"),
+  JUPITER_API_URL: z.string().default("https://api.jup.ag"),
+  JUPITER_API_KEY: z.string().optional(),
   JITO_BLOCK_ENGINE_URL: z.string().default(""),
   SENDER_RPC_URL: z.string().default(""),
   PROFIT_SWEEP_THRESHOLD_SOL: numeric("0"),
@@ -99,7 +100,8 @@ export interface AppConfig {
     signalMaxAgeMs: number;
     jitoTipLamports: Lamports;
     keypairPath?: string;
-    jupiterQuoteUrl: string;
+    jupiterApiUrl: string;
+    jupiterApiKey?: string;
     jitoBlockEngineUrl: string;
     senderRpcUrl: string;
   };
@@ -194,7 +196,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       signalMaxAgeMs: e.SIGNAL_MAX_AGE_MS,
       jitoTipLamports: BigInt(Math.round(e.JITO_TIP_LAMPORTS)),
       ...(e.TRADING_KEYPAIR_PATH ? { keypairPath: e.TRADING_KEYPAIR_PATH } : {}),
-      jupiterQuoteUrl: e.JUPITER_QUOTE_URL,
+      jupiterApiUrl: e.JUPITER_API_URL,
+      ...(e.JUPITER_API_KEY ? { jupiterApiKey: e.JUPITER_API_KEY } : {}),
       jitoBlockEngineUrl: e.JITO_BLOCK_ENGINE_URL,
       senderRpcUrl: e.SENDER_RPC_URL,
     },

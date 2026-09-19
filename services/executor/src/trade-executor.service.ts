@@ -53,6 +53,14 @@ export class TradeExecutorService {
     return this.keypair?.publicKey ?? null;
   }
 
+  /**
+   * taker передаём только в live: в paper транзакция не нужна,
+   * а лишний taker заставил бы Jupiter собирать её впустую.
+   */
+  private takerForMode(): string | null {
+    return this.mode === "live" ? this.keypair?.publicKey ?? null : null;
+  }
+
   async buy(mint: string, lamports: bigint, attempt: number): Promise<FillResult> {
     const slippage = this.cfg.execution.slippageBps * attempt;
     if (this.mode === "dry-run") {
@@ -60,7 +68,7 @@ export class TradeExecutorService {
       return SKIPPED;
     }
 
-    const quote = await this.quotes.quoteBuy(mint, lamports, slippage);
+    const quote = await this.quotes.quoteBuy(mint, lamports, slippage, this.takerForMode());
     if (!quote) return { ...SKIPPED, status: "failed", error: "котировка недоступна" };
 
     if (this.mode === "paper") return this.simulate("buy", quote.inAmount, quote.outAmount, slippage);
@@ -73,7 +81,7 @@ export class TradeExecutorService {
     const slippage = Math.min(9900, this.cfg.execution.slippageBpsExit * attempt);
     if (this.mode === "dry-run") return SKIPPED;
 
-    const quote = await this.quotes.quoteSell(mint, tokenAmount, slippage);
+    const quote = await this.quotes.quoteSell(mint, tokenAmount, slippage, this.takerForMode());
     if (!quote) return { ...SKIPPED, status: "failed", error: "котировка недоступна" };
 
     if (this.mode === "paper") return this.simulate("sell", quote.outAmount, quote.inAmount, slippage);
@@ -111,18 +119,16 @@ export class TradeExecutorService {
 
   private async executeLive(
     side: "buy" | "sell",
-    quote: { raw: unknown; inAmount: bigint; outAmount: bigint },
+    quote: { transaction: string | null; outAmount: bigint },
     mint: string,
     slippage: number,
   ): Promise<FillResult> {
     if (!this.keypair) return { ...SKIPPED, status: "failed", error: "нет ключа кошелька" };
+    if (!quote.transaction) {
+      return { ...SKIPPED, status: "failed", error: "агрегатор не отдал транзакцию" };
+    }
 
-    const unsigned = await this.quotes.buildSwapTransaction(
-      quote as never, this.keypair.publicKey, this.cfg.execution.jitoTipLamports,
-    );
-    if (!unsigned) return { ...SKIPPED, status: "failed", error: "агрегатор не отдал транзакцию" };
-
-    const signed = signSerializedTransaction(unsigned, this.keypair);
+    const signed = signSerializedTransaction(quote.transaction, this.keypair);
     const localSignature = transactionSignature(signed);
 
     let sent;
@@ -143,7 +149,7 @@ export class TradeExecutorService {
     // postTokenBalances, а не из котировки. Котировка — намерение,
     // а не результат, и разница между ними и есть проскальзывание.
     const actual = await this.readActualFill(sent.signature, mint, side);
-    const expected = side === "buy" ? quote.outAmount : quote.outAmount;
+    const expected = quote.outAmount;
     const got = side === "buy" ? actual.tokenAmount : actual.solAmount;
     const realSlippage = expected > 0n && got > 0n
       ? Number(((expected - got) * 10_000n) / expected)
