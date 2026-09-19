@@ -4,20 +4,36 @@
 
 ```bash
 pnpm install
-cp .env.example .env          # TRADING_MODE=dry-run по умолчанию
-make infra                    # Postgres + Redis + Prometheus + Grafana
-make migrate
+cp .env.example .env
+pnpm start
+```
 
-make indexer                  # пусть наберёт данные
-make cluster                  # ежедневно
-make score                    # ежедневно
-make tracker                  # только после score: без активного списка слушать нечего
-make executor                 # режим берётся из .env
-make dashboard                # http://localhost:3100
+Одна команда собирает монорепу, поднимает Postgres, Redis, Prometheus и
+Grafana, ждёт их готовности, накатывает миграции и запускает индексер,
+трекер, исполнитель и дашборд в одном окне. Ctrl+C гасит все процессы;
+контейнеры остаются — их останавливает `pnpm stop`.
+
+Сразу после первого запуска трекер напишет «активных кластеров нет —
+ждём скоринг». Это правильно: слушать нечего, пока не прогнаны
+кластеризация и скоринг. Дай индексеру набрать данные, затем:
+
+```bash
+pnpm jobs:daily
 ```
 
 Grafana: http://localhost:3000, admin/stt. Дашборд «STT — состояние
-системы» подхватывается автоматически.
+системы» подхватывается автоматически. Внутренний дашборд:
+http://localhost:3100.
+
+Если нужно запускать сервисы по одному (например, индексер на сервере,
+а дашборд локально):
+
+```bash
+pnpm --filter @stt/indexer start
+pnpm --filter @stt/tracker start
+pnpm --filter @stt/executor start
+pnpm --filter @stt/dashboard start
+```
 
 ## Ежедневные джобы
 

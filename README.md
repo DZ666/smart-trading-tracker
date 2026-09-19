@@ -68,25 +68,38 @@ infra/               Prometheus, Grafana, Dockerfile-ы
 
 ## Запуск
 
+Полный стек одной командой из корня — сборка, инфраструктура, миграции
+и все четыре процесса вместе:
+
 ```bash
 corepack enable pnpm
 pnpm install
 cp .env.example .env          # TRADING_MODE=dry-run по умолчанию
 
-make infra                    # Postgres+TimescaleDB, Redis, Prometheus, Grafana
-make migrate
-
-make indexer                  # набрать данные
-make cluster && make score    # ежедневные джобы
-make tracker                  # только после score
-make executor                 # режим берётся из .env
-make dashboard                # http://localhost:3100
-
-make test                     # юнит-тесты
+pnpm start                    # индексер, трекер, исполнитель, дашборд
 ```
 
-`make help` покажет все команды. Порядок запуска и переход в live —
-в [docs/RUNBOOK.md](docs/RUNBOOK.md).
+`pnpm start` поднимает Postgres, Redis, Prometheus и Grafana через
+docker compose, ждёт их готовности, накатывает миграции и запускает
+сервисы в одном окне с цветными префиксами. Ctrl+C останавливает все
+четыре сразу, контейнеры остаются жить — их гасит `pnpm stop`.
+
+`pnpm dev` — то же самое, но сервисы под tsx watch, без предварительной
+сборки.
+
+Остальные команды:
+
+```bash
+pnpm jobs:daily               # кластеризация + скоринг, ежедневные джобы
+pnpm research -- report       # этап 0: отчёт по выгрузкам Dune
+pnpm backtest -- --a=… --b=…  # этап 4
+pnpm test                     # юнит-тесты
+pnpm infra:logs               # логи контейнеров
+```
+
+Дашборд на http://localhost:3100, Grafana на http://localhost:3000
+(admin/stt). Порядок этапов и переход в live — в
+[docs/RUNBOOK.md](docs/RUNBOOK.md).
 
 ## Безопасность
 

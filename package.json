@@ -3,20 +3,30 @@
   "private": true,
   "version": "0.1.0",
   "packageManager": "pnpm@9.15.9",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
+    "start": "pnpm build && pnpm infra:up && pnpm db:migrate && pnpm stack",
+    "stack": "concurrently -k -n indexer,tracker,executor,dashboard -c blue,magenta,yellow,green \"pnpm --filter @stt/indexer start\" \"pnpm --filter @stt/tracker start\" \"pnpm --filter @stt/executor start\" \"pnpm --filter @stt/dashboard start\"",
+    "dev": "pnpm infra:up && pnpm db:migrate && concurrently -k -n indexer,tracker,executor,dashboard -c blue,magenta,yellow,green \"pnpm --filter @stt/indexer dev\" \"pnpm --filter @stt/tracker dev\" \"pnpm --filter @stt/executor dev\" \"pnpm --filter @stt/dashboard dev\"",
+    "jobs:daily": "pnpm --filter @stt/clusterer start --days=1 && pnpm --filter @stt/scorer start",
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
     "lint": "pnpm -r lint",
     "db:migrate": "pnpm --filter @stt/db migrate",
     "research": "pnpm --filter @stt/research start",
-    "infra:up": "docker compose up -d",
-    "infra:down": "docker compose down"
+    "backtest": "pnpm --filter @stt/backtest start",
+    "infra:up": "docker compose up -d --wait",
+    "infra:down": "docker compose down",
+    "infra:logs": "docker compose logs -f",
+    "stop": "pnpm infra:down"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",
     "typescript": "^5.7.2",
-    "tsx": "^4.19.2"
+    "tsx": "^4.19.2",
+    "concurrently": "^9.1.2"
   }
 }
