@@ -1,7 +1,7 @@
 import "reflect-metadata";
 import { Logger } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
-import { config } from "@stt/config";
+import { config, ENV_FILE } from "@stt/config";
 import { closePool } from "@stt/db";
 import { startMetricsServer } from "@stt/metrics";
 import { closeRedis } from "@stt/queue";
@@ -18,6 +18,10 @@ async function bootstrap(): Promise<void> {
   // Раздел 9 ТЗ: торговый процесс не слушает порты наружу.
   // Метрики отдаём только на loopback — Prometheus живёт рядом.
   const metrics = startMetricsServer(METRICS_PORT, "127.0.0.1");
+  Logger.log(
+    ENV_FILE ? `конфиг: ${ENV_FILE}` : "конфиг: .env не найден, работаем на дефолтах",
+    "Executor",
+  );
   Logger.log(`режим ${cfg.mode}; метрики на 127.0.0.1:${METRICS_PORT}/metrics`, "Executor");
 
   // Сверка состояния до начала торговли: расхождение = не стартуем.

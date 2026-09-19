@@ -1,3 +1,4 @@
+import { ENV_FILE } from "@stt/config";
 import { PROGRAM_IDS, PROGRAM_TO_VENUE } from "@stt/core";
 import { decodeBase58, decodeTransaction, DISC } from "@stt/decoders";
 import { createRpcProvider } from "@stt/providers";
@@ -29,6 +30,7 @@ async function main(): Promise<void> {
   const blocks = Number(process.argv.find((a) => a.startsWith("--blocks="))?.split("=")[1] ?? 3);
   const rpc = createRpcProvider();
   const head = await rpc.getSlot();
+  console.log(ENV_FILE ? `конфиг: ${ENV_FILE}` : "конфиг: .env не найден, дефолты");
   console.log(`провайдер: ${rpc.name} (платный: ${rpc.isPaid}), голова цепи: ${head}\n`);
 
   const byProgram = new Map<string, number>();

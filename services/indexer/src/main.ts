@@ -1,6 +1,7 @@
 import "reflect-metadata";
 import { Logger } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
+import { config, ENV_FILE } from "@stt/config";
 import { startMetricsServer } from "@stt/metrics";
 import { AppModule } from "./app.module.js";
 import { closePool } from "./db-facade.js";
@@ -14,6 +15,16 @@ async function bootstrap(): Promise<void> {
     logger: ["log", "warn", "error"],
   });
   app.enableShutdownHooks();
+
+  const cfg = config();
+  // Явно сообщаем, откуда взялись настройки: молчаливый откат на
+  // дефолты — самая дорогая из тихих ошибок, сервис при этом
+  // поднимается и работает не с тем провайдером.
+  Logger.log(
+    ENV_FILE ? `конфиг: ${ENV_FILE}` : "конфиг: .env не найден, работаем на дефолтах",
+    "Indexer",
+  );
+  Logger.log(`RPC: ${cfg.rpc.provider}, стрим: ${cfg.stream.provider}, rps: ${cfg.rpc.maxRps}`, "Indexer");
 
   const metrics = startMetricsServer(METRICS_PORT, "0.0.0.0");
   Logger.log(`метрики на :${METRICS_PORT}/metrics`, "Indexer");

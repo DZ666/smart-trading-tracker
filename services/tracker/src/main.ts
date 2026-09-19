@@ -1,6 +1,7 @@
 import "reflect-metadata";
 import { Logger } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
+import { config, ENV_FILE } from "@stt/config";
 import { closePool } from "@stt/db";
 import { startMetricsServer } from "@stt/metrics";
 import { closeRedis } from "@stt/queue";
@@ -11,6 +12,13 @@ const METRICS_PORT = Number(process.env["TRACKER_METRICS_PORT"] ?? 9102);
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.createApplicationContext(AppModule, { logger: ["log", "warn", "error"] });
   app.enableShutdownHooks();
+  const cfg = config();
+  Logger.log(
+    ENV_FILE ? `конфиг: ${ENV_FILE}` : "конфиг: .env не найден, работаем на дефолтах",
+    "Tracker",
+  );
+  Logger.log(`RPC: ${cfg.rpc.provider}, стрим: ${cfg.stream.provider}`, "Tracker");
+
   const metrics = startMetricsServer(METRICS_PORT, "0.0.0.0");
   Logger.log(`метрики на :${METRICS_PORT}/metrics`, "Tracker");
 

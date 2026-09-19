@@ -1,8 +1,37 @@
+import { existsSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { config as loadDotenv } from "dotenv";
 import { z } from "zod";
 import { solToLamports, type Lamports } from "@stt/core";
 
-loadDotenv();
+/**
+ * .env лежит в корне монорепы, а сервисы запускаются из своих папок:
+ * `pnpm --filter @stt/indexer start` стартует процесс с cwd в
+ * services/indexer. Обычный dotenv.config() ищет файл в cwd, не находит
+ * его и молча берёт дефолты — а это хуже ошибки: сервис поднимается,
+ * работает и делает не то, что написано в конфиге. Ровно так платный
+ * RPC подменялся публичным без единого сообщения.
+ *
+ * Поэтому ищем ближайший .env вверх по дереву. Файл рядом с сервисом
+ * имеет приоритет над корневым: так можно держать отдельные настройки
+ * для одного сервиса, не трогая общий конфиг.
+ */
+export function findEnvFile(startDir = process.cwd()): string | null {
+  let dir = startDir;
+  for (let depth = 0; depth < 8; depth++) {
+    const candidate = join(dir, ".env");
+    if (existsSync(candidate)) return candidate;
+    const parent = dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return null;
+}
+
+/** Какой файл настроек реально подхвачен. Сервисы пишут это в лог при старте. */
+export const ENV_FILE = findEnvFile();
+
+loadDotenv(ENV_FILE ? { path: ENV_FILE } : {});
 
 const numeric = (def: string) => z.coerce.number().default(Number(def));
 
