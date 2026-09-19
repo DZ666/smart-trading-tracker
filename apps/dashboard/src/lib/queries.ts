@@ -316,18 +316,32 @@ export interface FlowEdge {
  */
 export async function clusterMoneyFlows(clusterId: string, limit = 400) {
   const edges = await query<FlowEdge>(
-    `WITH member AS (SELECT wallet FROM cluster_member WHERE cluster_id = $1)
-     SELECT t.src, t.dst,
-            SUM(t.amount)::text          AS sol,
-            COUNT(*)::int                AS transfers,
-            MIN(t.block_time)::text      AS first_at,
-            MAX(t.block_time)::text      AS last_at
-       FROM transfer t
-      WHERE t.mint = 'native'
-        AND (t.src IN (SELECT wallet FROM member) OR t.dst IN (SELECT wallet FROM member))
-      GROUP BY t.src, t.dst
-      HAVING SUM(t.amount) > 0
-      ORDER BY SUM(t.amount) DESC
+    // Два индексных обхода вместо одного условия с OR. OR по src и dst
+    // не даёт планировщику взять ни transfer_src_dst_idx, ни
+    // transfer_dst_idx, и запрос вырождается в полное сканирование
+    // таблицы переводов — на сотнях тысяч строк это десятки-сотни
+    // миллисекунд, растущих линейно. UNION (не ALL) схлопывает перевод,
+    // у которого оба конца внутри кластера: ключ строки — (signature,
+    // ix_index), поэтому дубль снимается точно.
+    `WITH member AS (SELECT wallet FROM cluster_member WHERE cluster_id = $1),
+     rel AS (
+       SELECT t.signature, t.ix_index, t.src, t.dst, t.amount, t.block_time
+         FROM transfer t JOIN member ON member.wallet = t.src
+        WHERE t.mint = 'native'
+       UNION
+       SELECT t.signature, t.ix_index, t.src, t.dst, t.amount, t.block_time
+         FROM transfer t JOIN member ON member.wallet = t.dst
+        WHERE t.mint = 'native'
+     )
+     SELECT src, dst,
+            SUM(amount)::text       AS sol,
+            COUNT(*)::int           AS transfers,
+            MIN(block_time)::text   AS first_at,
+            MAX(block_time)::text   AS last_at
+       FROM rel
+      GROUP BY src, dst
+      HAVING SUM(amount) > 0
+      ORDER BY SUM(amount) DESC
       LIMIT $2`,
     [clusterId, limit],
   );
@@ -376,14 +390,22 @@ export async function clusterFlowSummary(clusterId: string) {
     inflow: string; outflow: string; internal: string;
     sources: number; destinations: number; members: number;
   }>(
+    // OR заменён на два индексных обхода — см. комментарий выше.
     `WITH member AS (SELECT wallet FROM cluster_member WHERE cluster_id = $1),
-     flows AS (
-       SELECT t.src, t.dst, t.amount,
-              t.src IN (SELECT wallet FROM member) AS from_member,
-              t.dst IN (SELECT wallet FROM member) AS to_member
-         FROM transfer t
+     rel AS (
+       SELECT t.signature, t.ix_index, t.src, t.dst, t.amount
+         FROM transfer t JOIN member ON member.wallet = t.src
         WHERE t.mint = 'native'
-          AND (t.src IN (SELECT wallet FROM member) OR t.dst IN (SELECT wallet FROM member))
+       UNION
+       SELECT t.signature, t.ix_index, t.src, t.dst, t.amount
+         FROM transfer t JOIN member ON member.wallet = t.dst
+        WHERE t.mint = 'native'
+     ),
+     flows AS (
+       SELECT src, dst, amount,
+              src IN (SELECT wallet FROM member) AS from_member,
+              dst IN (SELECT wallet FROM member) AS to_member
+         FROM rel
      )
      SELECT COALESCE(SUM(amount) FILTER (WHERE to_member AND NOT from_member), 0)::text AS inflow,
             COALESCE(SUM(amount) FILTER (WHERE from_member AND NOT to_member), 0)::text AS outflow,
@@ -402,18 +424,21 @@ export async function clusterFlowSummary(clusterId: string) {
 /** Кластеры, по которым вообще есть что показывать в потоках. */
 export async function clustersWithFlows(limit = 60) {
   return query<{ cluster_id: string; member_count: number; transfers: string; sol: string; rank: number | null }>(
+    // Читаем готовую сводку, а не считаем её здесь. Прежний запрос
+    // агрегировал всю таблицу переводов по всем кластерам ради
+    // шестидесяти строк: четыре секунды на 80 тысячах кластеров, и
+    // время росло линейно с обеими таблицами. Сводку пересчитывает
+    // кластеризация (pnpm jobs:daily) — там её место, как у досье.
     `WITH latest AS (SELECT MAX(computed_at) AS at FROM cluster_score)
-     SELECT c.id AS cluster_id, c.member_count,
-            COUNT(t.signature)::text AS transfers,
-            COALESCE(SUM(t.amount), 0)::text AS sol,
-            (SELECT rank FROM cluster_score s, latest
-              WHERE s.cluster_id = c.id AND s.computed_at = latest.at) AS rank
-       FROM cluster c
-       JOIN cluster_member m ON m.cluster_id = c.id
-       LEFT JOIN transfer t ON (t.src = m.wallet OR t.dst = m.wallet) AND t.mint = 'native'
-      GROUP BY c.id, c.member_count
-     HAVING COUNT(t.signature) > 0
-      ORDER BY SUM(t.amount) DESC NULLS LAST
+     SELECT f.cluster_id, c.member_count,
+            f.transfers::text AS transfers,
+            f.sol::text       AS sol,
+            s.rank
+       FROM cluster_flow f
+       JOIN cluster c ON c.id = f.cluster_id
+       CROSS JOIN latest
+       LEFT JOIN cluster_score s ON s.cluster_id = f.cluster_id AND s.computed_at = latest.at
+      ORDER BY f.sol DESC
       LIMIT $1`,
     [limit],
   );

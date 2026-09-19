@@ -1,5 +1,7 @@
 import { buildClusters, type ClusterEdgeInput } from "@stt/core";
-import { clusterSizeHistogram, excludedAddresses, listEdges, writeClusterVersion } from "@stt/db";
+import {
+  clusterSizeHistogram, excludedAddresses, listEdges, refreshClusterFlows, writeClusterVersion,
+} from "@stt/db";
 import { clusterCountGauge } from "@stt/metrics";
 import { createHash } from "node:crypto";
 import { buildCexDepositEdges, buildCoEntryEdges, buildFingerprintEdges, buildFundingEdges } from "./edges.js";
@@ -48,6 +50,9 @@ export async function runClustering(t: ClusterThresholds, sinceDays: number): Pr
   for (const members of result.clusters.values()) named.set(clusterId(members), [...members]);
 
   const version = await writeClusterVersion(named);
+  // Сводка переводов по кластерам — производная от нового состава,
+  // поэтому считается здесь же, а не в обработчике запроса дашборда.
+  const flows = await refreshClusterFlows();
   const histogram = await clusterSizeHistogram();
   for (const [bucket, n] of Object.entries(histogram)) clusterCountGauge.set({ bucket }, n);
 
@@ -56,6 +61,7 @@ export async function runClustering(t: ClusterThresholds, sinceDays: number): Pr
       `кошельков ${version.walletCount}, отброшено co_entry ${result.rejectedCoEntry}, ` +
       `гигантов ${result.oversized.length}`,
   );
+  console.log(`сводка переводов пересчитана: кластеров с переводами ${flows}`);
   console.log("распределение размеров:", JSON.stringify(histogram));
 
   // Раздел 5 ТЗ: автоконтроль качества. Здоровое распределение — много

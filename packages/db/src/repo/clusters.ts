@@ -66,3 +66,46 @@ export async function clusterSizeHistogram(db: Pool = getPool()): Promise<Record
   );
   return Object.fromEntries(rows.map((r) => [r.bucket, Number(r.n)]));
 }
+
+/**
+ * Пересчёт сводки переводов по кластерам (таблица cluster_flow).
+ *
+ * Запускается в конце кластеризации. Считать это в обработчике запроса
+ * нельзя: величина глобальная — топ кластеров по объёму переводов, — и
+ * ради шестидесяти строк пришлось бы агрегировать всю таблицу переводов
+ * на каждое открытие экрана.
+ *
+ * Переводы разложены по кошелькам одним проходом через UNION ALL, а не
+ * джойном с условием «src = wallet OR dst = wallet»: OR в условии
+ * соединения не даёт планировщику взять ни один из двух индексов и
+ * превращает запрос в полное сканирование.
+ *
+ * Перевод между двумя кошельками одного кластера попадает в сумму
+ * дважды — по одному разу с каждой стороны. Так же считал и прежний
+ * запрос; это внутренний оборот, и для сортировки «где движение денег
+ * заметнее» он ведёт себя правильно.
+ */
+export async function refreshClusterFlows(db: Pool = getPool()): Promise<number> {
+  const { rowCount } = await db.query(
+    `WITH side AS (
+       SELECT src AS wallet, amount FROM transfer WHERE mint = 'native'
+       UNION ALL
+       SELECT dst AS wallet, amount FROM transfer WHERE mint = 'native'
+     ),
+     per_wallet AS (
+       SELECT wallet, COUNT(*) AS transfers, SUM(amount) AS sol FROM side GROUP BY wallet
+     ),
+     per_cluster AS (
+       SELECT m.cluster_id, SUM(p.transfers) AS transfers, SUM(p.sol) AS sol
+         FROM cluster_member m
+         JOIN per_wallet p ON p.wallet = m.wallet
+        GROUP BY m.cluster_id
+     ),
+     wiped AS (DELETE FROM cluster_flow WHERE cluster_id NOT IN (SELECT cluster_id FROM per_cluster))
+     INSERT INTO cluster_flow (cluster_id, transfers, sol, computed_at)
+     SELECT cluster_id, transfers, sol, now() FROM per_cluster
+     ON CONFLICT (cluster_id) DO UPDATE
+       SET transfers = EXCLUDED.transfers, sol = EXCLUDED.sol, computed_at = EXCLUDED.computed_at`,
+  );
+  return rowCount ?? 0;
+}
