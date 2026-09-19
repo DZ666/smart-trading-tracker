@@ -1,5 +1,5 @@
 import { ENV_FILE } from "@stt/config";
-import { PROGRAM_IDS, PROGRAM_TO_VENUE } from "@stt/core";
+import { PROGRAM_IDS, PROGRAM_TO_VENUE, SYSTEM_ADDRESSES } from "@stt/core";
 import { decodeBase58, decodeTransaction, DISC } from "@stt/decoders";
 import { createRpcProvider, JsonRpcProvider } from "@stt/providers";
 import type { BlockTransaction } from "@stt/providers";
@@ -16,7 +16,35 @@ const KNOWN_DISC = new Map<string, string>([
   [hex(DISC.PUMP_BUY), "buy"],
   [hex(DISC.PUMP_SELL), "sell"],
   [hex(DISC.PUMP_MIGRATE), "migrate"],
+  // Не инструкции: обёртка, которой Anchor пишет события через self-CPI,
+  // и служебная бухгалтерия pump.fun. Мешают читать список, если их не
+  // подписать.
+  ["e445a52e51cb9a1d", "anchor event (self-CPI, не инструкция)"],
+  ["f945a4da9667548a", "close_user_volume_accumulator (служебная)"],
+  ["1416567bc61cdb84", "collect_creator_fee (служебная)"],
 ]);
+
+/**
+ * SPL Token: создание минта. Это структурный признак рождения токена,
+ * не зависящий от того, как называется инструкция в программе-лончпаде
+ * и менялся ли её дискриминатор. Если такие транзакции есть, а декодер
+ * создания не видит — виноват декодер, а не редкость запусков.
+ */
+const SPL_INITIALIZE_MINT = 0;
+const SPL_INITIALIZE_MINT2 = 20;
+
+function createsMintAccount(tx: BlockTransaction): boolean {
+  for (const ix of tx.instructions) {
+    if (ix.programId !== SYSTEM_ADDRESSES.TOKEN_PROGRAM && ix.programId !== SYSTEM_ADDRESSES.TOKEN_2022) {
+      continue;
+    }
+    try {
+      const tag = decodeBase58(ix.data)[0];
+      if (tag === SPL_INITIALIZE_MINT || tag === SPL_INITIALIZE_MINT2) return true;
+    } catch { /* не base58 */ }
+  }
+  return false;
+}
 
 function hex(bytes: Uint8Array): string {
   return [...bytes.subarray(0, 8)].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -59,6 +87,9 @@ async function main(): Promise<void> {
   let failedBlocks = 0;
   let txTracked = 0;
   let decodedCreates = 0;
+  let realMintCreations = 0;
+  let mintCreationsWithPump = 0;
+  let pumpSwapInstructions = 0;
   let decodedSwaps = 0;
   let decodedTransfers = 0;
   const swapVenues = new Map<string, number>();
@@ -107,9 +138,17 @@ async function main(): Promise<void> {
       for (const ix of tx.instructions) {
         if (ix.programId !== PROGRAM_IDS.PUMP_FUN) continue;
         try {
-          const key = hex(decodeBase58(ix.data));
+          const data = decodeBase58(ix.data);
+          const key = hex(data);
           pumpDisc.set(key, (pumpDisc.get(key) ?? 0) + 1);
+          if (key === hex(DISC.PUMP_BUY) || key === hex(DISC.PUMP_SELL)) pumpSwapInstructions++;
         } catch { /* не base58 — пропускаем */ }
+      }
+
+      // Ground truth: токен родился, если в транзакции есть InitializeMint.
+      if (createsMintAccount(tx)) {
+        realMintCreations++;
+        if (programs.has(PROGRAM_IDS.PUMP_FUN)) mintCreationsWithPump++;
       }
 
       const decoded = decodeTransaction(tx);
@@ -146,16 +185,33 @@ async function main(): Promise<void> {
   }
   console.log(`  трансферы:        ${decodedTransfers}`);
 
-  const createCount = pumpDisc.get(hex(DISC.PUMP_CREATE)) ?? 0;
-  if (createCount > decodedCreates) {
+  console.log(`\n=== Создание токенов: факт против декодера ===`);
+  console.log(`  транзакций с InitializeMint:        ${realMintCreations}`);
+  console.log(`  из них с участием pump.fun:        ${mintCreationsWithPump}`);
+  console.log(`  инструкций create по дискриминатору: ${pumpDisc.get(hex(DISC.PUMP_CREATE)) ?? 0}`);
+  console.log(`  распознано декодером:              ${decodedCreates}`);
+
+  if (mintCreationsWithPump > decodedCreates) {
     console.log(
-      `\nПРОБЛЕМА: инструкций create в блоках ${createCount}, а декодер узнал ${decodedCreates}. ` +
-        `Расходится разбор аккаунтов инструкции.`,
+      `\nПРОБЛЕМА: pump.fun создал ${mintCreationsWithPump} токенов, декодер узнал ${decodedCreates}. ` +
+        `Инструкция создания изменилась или разошёлся разбор её аккаунтов.`,
     );
-  } else if (createCount === 0) {
+  } else if (realMintCreations === 0) {
     console.log(
-      `\nВ выборке нет ни одного create. Это нормально для нескольких блоков подряд: ` +
-        `запуски идут реже, чем сделки. Прогоните с --blocks=30, чтобы судить.`,
+      `\nВ выборке вообще нет создания минтов — ни одним лончпадом. Для 15 блоков ` +
+        `(это ~6 секунд цепи) такое бывает; прогоните с --blocks=60.`,
+    );
+  } else {
+    console.log(`\nСоздания токенов распознаются корректно.`);
+  }
+
+  console.log(`\n=== Свопы pump.fun: инструкции против декодера ===`);
+  console.log(`  инструкций buy/sell:    ${pumpSwapInstructions}`);
+  console.log(`  распознано свопов:      ${swapVenues.get("pumpfun") ?? 0}`);
+  if (pumpSwapInstructions > (swapVenues.get("pumpfun") ?? 0) * 2) {
+    console.log(
+      `  Распознаётся меньше половины. Обычная причина — своп внутри чужой ` +
+        `транзакции, где подписант не совпадает с торгующим аккаунтом.`,
     );
   }
 }
