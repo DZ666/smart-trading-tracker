@@ -22,9 +22,26 @@ import { TradeExecutorService } from "./trade-executor.service.js";
     {
       provide: KEYPAIR,
       useFactory: () => {
-        const path = config().execution.keypairPath;
-        // Ключ читается ровно один раз при старте и только если он нужен.
-        return path ? Keypair.fromFile(path) : null;
+        const cfg = config();
+        // Ключ нужен ТОЛЬКО для live. В dry-run и paper сделок на цепи
+        // нет, подписывать нечего — и держать приватный ключ в памяти
+        // процесса незачем. Раздел 9 ТЗ: на кошельке только рабочая
+        // сумма, а доступ к нему — минимально возможный.
+        if (cfg.mode !== "live") return null;
+
+        const path = cfg.execution.keypairPath;
+        if (!path) return null;
+        try {
+          return Keypair.fromFile(path);
+        } catch (err) {
+          const reason = err instanceof Error ? err.message : String(err);
+          throw new Error(
+            `TRADING_MODE=live, но ключ кошелька недоступен: ${reason}\n` +
+              `  путь: ${path}\n` +
+              `  относительный путь считается от папки с .env\n` +
+              `  создать: solana-keygen new -o "${path}"`,
+          );
+        }
       },
     },
     QuoteService, SenderService, TradeExecutorService,

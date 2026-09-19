@@ -8,8 +8,8 @@
   },
   "scripts": {
     "start": "pnpm build && pnpm infra:up && pnpm db:migrate && pnpm stack",
-    "stack": "concurrently -k -n indexer,tracker,executor,dashboard -c blue,magenta,yellow,green \"pnpm --filter @stt/indexer start\" \"pnpm --filter @stt/tracker start\" \"pnpm --filter @stt/executor start\" \"pnpm --filter @stt/dashboard start\"",
-    "dev": "pnpm infra:up && pnpm db:migrate && concurrently -k -n indexer,tracker,executor,dashboard -c blue,magenta,yellow,green \"pnpm --filter @stt/indexer dev\" \"pnpm --filter @stt/tracker dev\" \"pnpm --filter @stt/executor dev\" \"pnpm --filter @stt/dashboard dev\"",
+    "stack": "concurrently -n indexer,tracker,executor,dashboard -c blue,magenta,yellow,green \"pnpm --filter @stt/indexer start\" \"pnpm --filter @stt/tracker start\" \"pnpm --filter @stt/executor start\" \"pnpm --filter @stt/dashboard start\"",
+    "dev": "pnpm infra:up && pnpm db:migrate && concurrently -n indexer,tracker,executor,dashboard -c blue,magenta,yellow,green \"pnpm --filter @stt/indexer dev\" \"pnpm --filter @stt/tracker dev\" \"pnpm --filter @stt/executor dev\" \"pnpm --filter @stt/dashboard dev\"",
     "jobs:daily": "pnpm --filter @stt/clusterer start --days=1 && pnpm --filter @stt/scorer start",
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",

@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { config as loadDotenv } from "dotenv";
 import { z } from "zod";
 import { solToLamports, type Lamports } from "@stt/core";
@@ -188,6 +188,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     throw new Error("TRADING_MODE=live требует TRADING_KEYPAIR_PATH (раздел 9 ТЗ)");
   }
 
+  // Относительный путь к ключу считаем от папки с .env, а не от cwd:
+  // сервисы запускаются из своих директорий, и "trading-wallet.json"
+  // означал бы разный файл для каждого процесса.
+  const keypairPath = e.TRADING_KEYPAIR_PATH
+    ? isAbsolute(e.TRADING_KEYPAIR_PATH)
+      ? e.TRADING_KEYPAIR_PATH
+      : resolve(ENV_FILE ? dirname(ENV_FILE) : process.cwd(), e.TRADING_KEYPAIR_PATH)
+    : undefined;
+
   const cfg: AppConfig = {
     mode: e.TRADING_MODE,
     rpc: {
@@ -224,7 +233,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       confirmTimeoutMs: e.CONFIRM_TIMEOUT_MS,
       signalMaxAgeMs: e.SIGNAL_MAX_AGE_MS,
       jitoTipLamports: BigInt(Math.round(e.JITO_TIP_LAMPORTS)),
-      ...(e.TRADING_KEYPAIR_PATH ? { keypairPath: e.TRADING_KEYPAIR_PATH } : {}),
+      ...(keypairPath ? { keypairPath } : {}),
       jupiterApiUrl: e.JUPITER_API_URL,
       ...(e.JUPITER_API_KEY ? { jupiterApiKey: e.JUPITER_API_KEY } : {}),
       jitoBlockEngineUrl: e.JITO_BLOCK_ENGINE_URL,
