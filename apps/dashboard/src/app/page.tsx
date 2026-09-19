@@ -28,7 +28,15 @@ export default async function ClustersPage({
 
       {clusters.length === 0 ? (
         <div className="empty">
-          Скоринг ещё не прогонялся. Запустите <code>pnpm --filter @stt/scorer start</code>.
+          <p>Скоринг ещё не прогонялся — кластеров нет.</p>
+          <p className="mono-sm">
+            Кластеры строятся офлайн-частью по накопленной истории: <code>pnpm jobs:daily</code>.
+            Ей нужны сделки и трансферы минимум за несколько часов работы индексера —
+            рёбра funding берутся из первых пополнений кошельков, а их в пустой базе нет.
+          </p>
+          <p className="mono-sm">
+            Что уже собрано, видно на странице <Link href="/data">Данные</Link>.
+          </p>
         </div>
       ) : (
         <div className="scroll">

@@ -192,3 +192,94 @@ export async function positionsWithPnl() {
   );
   return positions;
 }
+
+// ---------------------------------------------------------------- данные
+
+export interface DataOverview {
+  tokens: number;
+  trades: number;
+  transfers: number;
+  wallets: number;
+  roles: number;
+  clusters: number;
+  scores: number;
+  signals: number;
+  positions: number;
+  cursorSlot: number | null;
+  gapsPending: number;
+  firstTrade: string | null;
+  lastTrade: string | null;
+}
+
+export async function dataOverview(): Promise<DataOverview> {
+  const [row] = await query<Record<string, string | null>>(
+    `SELECT
+       (SELECT COUNT(*) FROM token)::text          AS tokens,
+       (SELECT COUNT(*) FROM trade)::text          AS trades,
+       (SELECT COUNT(*) FROM transfer)::text       AS transfers,
+       (SELECT COUNT(*) FROM wallet)::text         AS wallets,
+       (SELECT COUNT(*) FROM token_role)::text     AS roles,
+       (SELECT COUNT(*) FROM cluster)::text        AS clusters,
+       (SELECT COUNT(*) FROM cluster_score)::text  AS scores,
+       (SELECT COUNT(*) FROM signal)::text         AS signals,
+       (SELECT COUNT(*) FROM position)::text       AS positions,
+       (SELECT MAX(last_slot)::text FROM indexer_cursor) AS cursor_slot,
+       (SELECT COUNT(*) FROM slot_gap WHERE filled_at IS NULL)::text AS gaps,
+       (SELECT MIN(block_time)::text FROM trade)   AS first_trade,
+       (SELECT MAX(block_time)::text FROM trade)   AS last_trade`,
+  );
+  const n = (v: string | null | undefined): number => Number(v ?? 0);
+  return {
+    tokens: n(row?.tokens), trades: n(row?.trades), transfers: n(row?.transfers),
+    wallets: n(row?.wallets), roles: n(row?.roles), clusters: n(row?.clusters),
+    scores: n(row?.scores), signals: n(row?.signals), positions: n(row?.positions),
+    cursorSlot: row?.cursor_slot ? Number(row.cursor_slot) : null,
+    gapsPending: n(row?.gaps),
+    firstTrade: row?.first_trade ?? null,
+    lastTrade: row?.last_trade ?? null,
+  };
+}
+
+export async function tradesByVenue() {
+  return query<{ venue: string; n: string; sol: string }>(
+    `SELECT venue, COUNT(*)::text AS n, COALESCE(SUM(sol_amount), 0)::text AS sol
+       FROM trade GROUP BY venue ORDER BY COUNT(*) DESC`,
+  );
+}
+
+export async function recentTokens(limit = 30) {
+  return query<{
+    mint: string; symbol: string | null; created_at: string; creator: string;
+    launchpad: string; migrated_at: string | null; trades: string; roles: string;
+  }>(
+    `SELECT t.mint, t.symbol, t.created_at::text, t.creator, t.launchpad, t.migrated_at::text,
+            (SELECT COUNT(*)::text FROM trade WHERE mint = t.mint) AS trades,
+            (SELECT COUNT(*)::text FROM token_role WHERE mint = t.mint) AS roles
+       FROM token t ORDER BY t.created_slot DESC LIMIT $1`,
+    [limit],
+  );
+}
+
+/**
+ * Контрольная выборка для критерия этапа 1 (раздел 13 ТЗ): данные в БД
+ * должны сходиться с Solscan на пятидесяти сделках. Берём именно
+ * случайные, а не последние: последние легко оказаться однотипными.
+ */
+export async function sampleTrades(limit = 50) {
+  return query<{
+    signature: string; mint: string; wallet: string; side: string;
+    sol_amount: string; token_amount: string; slot: string; block_time: string; venue: string;
+  }>(
+    // Случайные строки из последних пяти тысяч. TABLESAMPLE здесь не
+    // годится: он работает постранично и на небольшой таблице отдаёт
+    // либо всё, либо ничего. ORDER BY random() по всей таблице —
+    // сканирование миллионов строк ради пятидесяти; окно ограничивает
+    // цену, оставляя выборку достаточно разнородной.
+    `SELECT signature, mint, wallet, side, sol_amount::text, token_amount::text,
+            slot::text, block_time::text, venue
+       FROM (SELECT * FROM trade ORDER BY block_time DESC LIMIT 5000) recent
+      ORDER BY random()
+      LIMIT $1`,
+    [limit],
+  );
+}

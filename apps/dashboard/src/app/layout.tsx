@@ -13,6 +13,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         <nav>
           <b>stt</b>
+          <Link href="/data">Данные</Link>
           <Link href="/">Кластеры</Link>
           <Link href="/signals">Лента сигналов</Link>
           <Link href="/positions">Позиции и PnL</Link>

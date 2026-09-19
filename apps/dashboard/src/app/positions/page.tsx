@@ -63,7 +63,15 @@ export default async function PositionsPage() {
                 </tr>
               );
             })}
-            {positions.length === 0 && <tr><td colSpan={11} className="muted">позиций ещё не было</td></tr>}
+            {positions.length === 0 && (
+              <tr>
+                <td colSpan={11} className="muted">
+                  Позиций не было. Они открываются по сигналам трекера, а те — по активным
+                  кластерам. Плюс в режиме dry-run сделки не совершаются вовсе:
+                  для симуляции с реальными котировками нужен TRADING_MODE=paper.
+                </td>
+              </tr>
+            )}
           </tbody>
         </table>
       </div>
