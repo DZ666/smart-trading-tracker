@@ -11,7 +11,12 @@ import type { ClusterThresholds } from "./thresholds.js";
  * остальное ловим эвристикой по степени в графе.
  */
 export async function applyExclusions(t: ClusterThresholds): Promise<{ manual: number; byDegree: number }> {
-  const manual = await markExcluded([...EXCLUDED_ADDRESSES, ...KNOWN_SERVICE_ADDRESSES], "service");
+  // Списки пересекаются по построению: одни и те же роутеры попадают и
+  // в базовый список ядра, и в список сервисов кластеризатора.
+  const manual = await markExcluded(
+    [...new Set([...EXCLUDED_ADDRESSES, ...KNOWN_SERVICE_ADDRESSES])],
+    "service",
+  );
   const byDegree = await excludeByDegree(t.excludeDegreeThreshold);
   return { manual, byDegree };
 }

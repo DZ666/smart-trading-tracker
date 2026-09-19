@@ -36,9 +36,13 @@ export async function listEdges(minWeight: number, db: Pool = getPool()): Promis
  */
 export async function markExcluded(addresses: readonly string[], label: string, db: Pool = getPool()): Promise<number> {
   if (addresses.length === 0) return 0;
+  // DISTINCT обязателен: списки исключений собираются из нескольких
+  // источников и пересекаются (Jupiter и служебные адреса pump.fun есть
+  // и в общем списке, и в списке сервисов). Postgres не позволяет
+  // ON CONFLICT DO UPDATE тронуть одну строку дважды в одной команде.
   const { rowCount } = await db.query(
     `INSERT INTO wallet (address, first_seen_slot, is_excluded, label)
-       SELECT unnest($1::text[]), 0, true, $2
+       SELECT DISTINCT unnest($1::text[]), 0, true, $2
      ON CONFLICT (address) DO UPDATE SET is_excluded = true, label = COALESCE(wallet.label, EXCLUDED.label)`,
     [addresses, label],
   );
