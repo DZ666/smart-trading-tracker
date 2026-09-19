@@ -12,6 +12,13 @@ export interface DecodedCreate {
   name: string;
   symbol: string;
   uri: string;
+  /**
+   * Как узнали о создании. "structure" означает, что дискриминатор
+   * инструкции нам неизвестен, и токен опознан по InitializeMint —
+   * сигнал, что лончпад выкатил новую версию и пора посмотреть,
+   * какая инструкция появилась в diag.
+   */
+  detectedBy: "discriminator" | "structure";
 }
 
 export interface DecodedSwap {
@@ -62,9 +69,39 @@ const JITO_TIPS = new Set([
   "3AVi9Tg9Uo68tJfuvoKvqKNWKkC5wPdSSdeBnizKZ6jT",
 ]);
 
-/** Индекс аккаунта user в инструкциях pump.fun (по IDL программы). */
-const PUMP_CREATE_USER_IX = 7;
 const PUMP_CREATE_MINT_IX = 0;
+
+/** SPL Token: теги инструкций инициализации минта. */
+const SPL_INITIALIZE_MINT = 0;
+const SPL_INITIALIZE_MINT2 = 20;
+
+/**
+ * Адреса минтов, которые родились в этой транзакции.
+ *
+ * Это структурный признак: токен не может появиться без InitializeMint
+ * от SPL Token, как бы лончпад ни назвал свою инструкцию и сколько бы
+ * раз он её ни переименовывал. Опора на дискриминатор остаётся быстрым
+ * путём, а это — страховка от следующего create_v3.
+ */
+function initializedMints(tx: BlockTransaction): string[] {
+  const mints: string[] = [];
+  for (const ix of tx.instructions) {
+    if (ix.programId !== SYSTEM_ADDRESSES.TOKEN_PROGRAM && ix.programId !== SYSTEM_ADDRESSES.TOKEN_2022) {
+      continue;
+    }
+    let data: Uint8Array;
+    try {
+      data = decodeBase58(ix.data);
+    } catch {
+      continue;
+    }
+    const tag = data[0];
+    if (tag !== SPL_INITIALIZE_MINT && tag !== SPL_INITIALIZE_MINT2) continue;
+    const mint = ix.accounts[0];
+    if (mint) mints.push(mint);
+  }
+  return mints;
+}
 
 interface BalanceIndex {
   /** владелец токен-аккаунта по его адресу */
@@ -139,11 +176,23 @@ function priorityFee(tx: BlockTransaction): bigint {
   return tx.feeLamports > base ? tx.feeLamports - base : 0n;
 }
 
-function decodeCreate(ix: ParsedInstruction, data: Uint8Array): DecodedCreate | null {
-  if (!matchesDiscriminator(data, DISC.PUMP_CREATE)) return null;
-  const mint = ix.accounts[PUMP_CREATE_MINT_IX];
-  const creator = ix.accounts[PUMP_CREATE_USER_IX];
+function decodeCreate(
+  tx: BlockTransaction,
+  ix: ParsedInstruction,
+  data: Uint8Array,
+  bornMints: readonly string[],
+): DecodedCreate | null {
+  const isCreate =
+    matchesDiscriminator(data, DISC.PUMP_CREATE) || matchesDiscriminator(data, DISC.PUMP_CREATE_V2);
+  if (!isCreate) return null;
+
+  // Минт берём из InitializeMint, если он есть: порядок аккаунтов в
+  // инструкции лончпада меняется вместе с её версией, а initialize
+  // от SPL Token — нет.
+  const mint = bornMints[0] ?? ix.accounts[PUMP_CREATE_MINT_IX];
+  const creator = resolveTrader(tx, ix.accounts);
   if (!mint || !creator) return null;
+
   let name = "";
   let symbol = "";
   let uri = "";
@@ -153,10 +202,10 @@ function decodeCreate(ix: ParsedInstruction, data: Uint8Array): DecodedCreate | 
     symbol = r.string();
     uri = r.string();
   } catch {
-    // Аргументы могли поменяться в новой версии программы — сам факт создания
-    // и mint важнее метаданных, поэтому не роняем разбор целиком.
+    // Аргументы могли поменяться в новой версии программы — сам факт
+    // создания и mint важнее метаданных, поэтому не роняем разбор.
   }
-  return { ixIndex: ix.index, mint, creator, launchpad: "pumpfun", name, symbol, uri };
+  return { ixIndex: ix.index, mint, creator, launchpad: "pumpfun", name, symbol, uri, detectedBy: "discriminator" };
 }
 
 interface SwapHint {
@@ -180,7 +229,9 @@ function swapHint(ix: ParsedInstruction, data: Uint8Array): SwapHint | null {
 
 export function decodeTransaction(tx: BlockTransaction): DecodedTx {
   const idx = buildBalanceIndex(tx);
+  const bornMints = initializedMints(tx);
   const creates: DecodedCreate[] = [];
+  let launchpadIx: ParsedInstruction | null = null;
   const swaps: DecodedSwap[] = [];
   const transfers: DecodedTransfer[] = [];
   const seenSwapMints = new Set<string>();
@@ -194,7 +245,8 @@ export function decodeTransaction(tx: BlockTransaction): DecodedTx {
     }
 
     if (ix.programId === PROGRAM_IDS.PUMP_FUN) {
-      const created = decodeCreate(ix, data);
+      launchpadIx ??= ix;
+      const created = decodeCreate(tx, ix, data, bornMints);
       if (created) {
         creates.push(created);
         continue;
@@ -213,6 +265,26 @@ export function decodeTransaction(tx: BlockTransaction): DecodedTx {
 
     const transfer = decodeTransfer(tx, idx, ix, data);
     if (transfer) transfers.push(transfer);
+  }
+
+  // Токен родился, лончпад в транзакции есть, а инструкцию мы не
+  // узнали — значит, она переименована. Регистрируем создание по
+  // структуре: пропустить запуск хуже, чем не узнать его метаданные.
+  if (creates.length === 0 && bornMints.length > 0 && launchpadIx) {
+    for (const mint of bornMints) {
+      const creator = resolveTrader(tx, launchpadIx.accounts);
+      if (!creator) continue;
+      creates.push({
+        ixIndex: launchpadIx.index,
+        mint,
+        creator,
+        launchpad: "pumpfun",
+        name: "",
+        symbol: "",
+        uri: "",
+        detectedBy: "structure",
+      });
+    }
   }
 
   return {

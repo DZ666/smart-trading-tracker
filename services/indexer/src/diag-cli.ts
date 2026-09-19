@@ -12,7 +12,9 @@ import type { BlockTransaction } from "@stt/providers";
  *   pnpm --filter @stt/indexer diag -- --blocks=5
  */
 const KNOWN_DISC = new Map<string, string>([
-  [hex(DISC.PUMP_CREATE), "create"],
+  [hex(DISC.PUMP_CREATE), "create (старая)"],
+  [hex(DISC.PUMP_CREATE_V2), "create_v2"],
+  [hex(DISC.PUMP_EXTEND_ACCOUNT), "extend_account (служебная)"],
   [hex(DISC.PUMP_BUY), "buy"],
   [hex(DISC.PUMP_SELL), "sell"],
   [hex(DISC.PUMP_MIGRATE), "migrate"],
@@ -203,7 +205,8 @@ async function main(): Promise<void> {
   console.log(`\n=== Создание токенов: факт против декодера ===`);
   console.log(`  транзакций с InitializeMint:        ${realMintCreations}`);
   console.log(`  из них с участием pump.fun:        ${mintCreationsWithPump}`);
-  console.log(`  инструкций create по дискриминатору: ${pumpDisc.get(hex(DISC.PUMP_CREATE)) ?? 0}`);
+  const byDisc = (pumpDisc.get(hex(DISC.PUMP_CREATE)) ?? 0) + (pumpDisc.get(hex(DISC.PUMP_CREATE_V2)) ?? 0);
+  console.log(`  инструкций create/create_v2:        ${byDisc}`);
   console.log(`  распознано декодером:              ${decodedCreates}`);
 
   if (mintCreationsWithPump > decodedCreates) {

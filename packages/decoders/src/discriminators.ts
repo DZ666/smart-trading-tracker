@@ -7,7 +7,15 @@ import { anchorDiscriminator } from "./anchor.js";
  * потому что библиотека общая (требование раздела 7 ТЗ).
  */
 export const DISC = {
+  /**
+   * pump.fun переименовал создание токена: раньше `create`, сейчас
+   * `create_v2`. Держим обе — историю бэкфилла разбирает старая,
+   * живой поток новая. И ни на одну из них нельзя полагаться как на
+   * единственный способ: имя поменяется снова.
+   */
   PUMP_CREATE: anchorDiscriminator("create"),
+  PUMP_CREATE_V2: anchorDiscriminator("create_v2"),
+  PUMP_EXTEND_ACCOUNT: anchorDiscriminator("extend_account"),
   PUMP_BUY: anchorDiscriminator("buy"),
   PUMP_SELL: anchorDiscriminator("sell"),
   PUMP_MIGRATE: anchorDiscriminator("migrate"),

@@ -132,6 +132,90 @@ test("relayer платит комиссию — торгует второй по
   assert.equal(s.solLamports, 100_000_000n);
 });
 
+function initMintIx(index: number, mint: string) {
+  return {
+    index,
+    programId: SYSTEM_ADDRESSES.TOKEN_PROGRAM,
+    accounts: [mint],
+    data: encodeBase58(new Uint8Array([20, 6])), // InitializeMint2
+    isInner: false,
+    outerIndex: index,
+  };
+}
+
+test("create_v2: новая инструкция pump.fun распознаётся", () => {
+  const t = tx({
+    accountKeys: [TRADER, MINT],
+    instructions: [
+      initMintIx(0, MINT),
+      {
+        index: 1,
+        programId: PROGRAM_IDS.PUMP_FUN,
+        accounts: [MINT, "auth", "curve", TRADER],
+        data: ixData(DISC.PUMP_CREATE_V2, [1, 0, 0, 0, 65, 1, 0, 0, 0, 66, 1, 0, 0, 0, 67]),
+        isInner: false,
+        outerIndex: 1,
+      },
+    ],
+  });
+  const d = decodeTransaction(t);
+  assert.equal(d.creates.length, 1);
+  assert.equal(d.creates[0]?.mint, MINT);
+  assert.equal(d.creates[0]?.creator, TRADER);
+  assert.equal(d.creates[0]?.detectedBy, "discriminator");
+});
+
+test("неизвестная инструкция создания ловится по InitializeMint", () => {
+  // Так будет выглядеть create_v3, когда pump.fun выкатит его.
+  const unknown = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
+  const t = tx({
+    accountKeys: [TRADER, MINT],
+    instructions: [
+      initMintIx(0, MINT),
+      {
+        index: 1,
+        programId: PROGRAM_IDS.PUMP_FUN,
+        accounts: ["global", "fee", MINT, TRADER],
+        data: ixData(unknown),
+        isInner: false,
+        outerIndex: 1,
+      },
+    ],
+  });
+  const d = decodeTransaction(t);
+  assert.equal(d.creates.length, 1, "запуск не должен потеряться из-за переименования");
+  assert.equal(d.creates[0]?.mint, MINT);
+  assert.equal(d.creates[0]?.creator, TRADER);
+  assert.equal(d.creates[0]?.detectedBy, "structure");
+});
+
+test("InitializeMint без лончпада созданием не считается", () => {
+  const t = tx({
+    accountKeys: [TRADER, MINT],
+    instructions: [initMintIx(0, MINT)],
+  });
+  assert.equal(decodeTransaction(t).creates.length, 0);
+});
+
+test("минт берётся из InitializeMint, а не из порядка аккаунтов", () => {
+  // Аккаунты инструкции переставлены — так бывает при смене версии
+  const t = tx({
+    accountKeys: [TRADER, MINT],
+    instructions: [
+      initMintIx(0, MINT),
+      {
+        index: 1,
+        programId: PROGRAM_IDS.PUMP_FUN,
+        accounts: ["global", "fee", "curve", TRADER],
+        data: ixData(DISC.PUMP_CREATE_V2),
+        isInner: false,
+        outerIndex: 1,
+      },
+    ],
+  });
+  assert.equal(decodeTransaction(t).creates[0]?.mint, MINT);
+});
+
 test("создание токена: mint и creator из аккаунтов инструкции", () => {
   const nameBytes = [4, 0, 0, 0, 68, 79, 71, 69]; // "DOGE"
   const symBytes = [3, 0, 0, 0, 68, 79, 71];
