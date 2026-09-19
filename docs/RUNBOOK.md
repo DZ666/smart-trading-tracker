@@ -21,7 +21,15 @@ Grafana, ждёт их готовности, накатывает миграци
 pnpm jobs:daily
 ```
 
-Grafana: http://localhost:3000, admin/stt. Дашборд «STT — состояние
+Если compose ругается `port is already allocated` — порт занят чем-то
+своим. Все порты хоста переопределяются в `.env`: `POSTGRES_PORT`,
+`REDIS_PORT`, `PROMETHEUS_PORT`, `GRAFANA_PORT`, `DASHBOARD_PORT`.
+Меняя порт Postgres или Redis, поправь заодно `DATABASE_URL` и
+`REDIS_URL` — они указывают на тот же порт. Посмотреть, кто занял
+порт, на Windows: `netstat -ano | findstr :3000`, затем
+`tasklist /fi "pid eq <PID>"`.
+
+Grafana: http://localhost:3001, admin/stt. Дашборд «STT — состояние
 системы» подхватывается автоматически. Внутренний дашборд:
 http://localhost:3100.
 

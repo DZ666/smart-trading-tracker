@@ -97,7 +97,7 @@ pnpm test                     # юнит-тесты
 pnpm infra:logs               # логи контейнеров
 ```
 
-Дашборд на http://localhost:3100, Grafana на http://localhost:3000
+Дашборд на http://localhost:3100, Grafana на http://localhost:3001
 (admin/stt). Порядок этапов и переход в live — в
 [docs/RUNBOOK.md](docs/RUNBOOK.md).
 

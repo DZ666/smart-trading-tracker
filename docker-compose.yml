@@ -2,6 +2,11 @@
 # `apps`, чтобы на машине разработчика можно было поднять только БД:
 #   docker compose up -d                  # Postgres, Redis, Prometheus, Grafana
 #   docker compose --profile apps up -d   # плюс индексер, трекер, исполнитель, дашборд
+#
+# Все порты хоста переопределяются переменными из .env. Значения по
+# умолчанию выбраны так, чтобы не драться с тем, что обычно уже занято:
+# Postgres на 5433 вместо 5432, Redis на 6380 вместо 6379, Grafana на
+# 3001 вместо 3000 — на 3000 почти всегда висит чей-нибудь dev-сервер.
 
 services:
   postgres:
@@ -11,7 +16,7 @@ services:
       POSTGRES_USER: stt
       POSTGRES_PASSWORD: stt
       POSTGRES_DB: stt
-    ports: ["5433:5432"]
+    ports: ["${POSTGRES_PORT:-5433}:5432"]
     volumes: [stt-pgdata:/var/lib/postgresql/data]
     command:
       - postgres
@@ -30,7 +35,7 @@ services:
   redis:
     image: redis:7-alpine
     container_name: stt-redis
-    ports: ["6380:6379"]
+    ports: ["${REDIS_PORT:-6380}:6379"]
     command: ["redis-server", "--appendonly", "yes"]
     volumes: [stt-redisdata:/data]
     healthcheck:
@@ -42,7 +47,7 @@ services:
   prometheus:
     image: prom/prometheus:v3.0.1
     container_name: stt-prometheus
-    ports: ["9090:9090"]
+    ports: ["${PROMETHEUS_PORT:-9090}:9090"]
     volumes:
       - ./infra/prometheus:/etc/prometheus:ro
       - stt-promdata:/prometheus
@@ -54,7 +59,7 @@ services:
   grafana:
     image: grafana/grafana:11.4.0
     container_name: stt-grafana
-    ports: ["3000:3000"]
+    ports: ["${GRAFANA_PORT:-3001}:3000"]
     environment:
       GF_SECURITY_ADMIN_PASSWORD: stt
       GF_USERS_ALLOW_SIGN_UP: "false"
@@ -72,7 +77,7 @@ services:
     environment:
       DATABASE_URL: postgres://stt:stt@postgres:5432/stt
       REDIS_URL: redis://redis:6379
-    ports: ["9101:9101"]
+    ports: ["${INDEXER_METRICS_PORT:-9101}:9101"]
     depends_on:
       postgres: { condition: service_healthy }
     restart: unless-stopped
@@ -85,7 +90,7 @@ services:
     environment:
       DATABASE_URL: postgres://stt:stt@postgres:5432/stt
       REDIS_URL: redis://redis:6379
-    ports: ["9102:9102"]
+    ports: ["${TRACKER_METRICS_PORT:-9102}:9102"]
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
@@ -116,7 +121,7 @@ services:
       DATABASE_URL: postgres://stt:stt@postgres:5432/stt
     # Раздел 12.2: доступен только по VPN или SSH-туннелю,
     # поэтому порт публикуется на loopback, а не на 0.0.0.0.
-    ports: ["127.0.0.1:3100:3100"]
+    ports: ["127.0.0.1:${DASHBOARD_PORT:-3100}:3100"]
     depends_on:
       postgres: { condition: service_healthy }
     restart: unless-stopped
