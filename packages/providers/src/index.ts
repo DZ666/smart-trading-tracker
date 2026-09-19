@@ -12,8 +12,13 @@ export { YellowstoneStream, YellowstoneNotInstalledError } from "./paid/yellowst
 
 export function createRpcProvider(cfg: AppConfig = config()): RpcProvider {
   if (cfg.rpc.provider === "helius" && cfg.rpc.heliusApiKey) {
+    // Скорость берём из конфига как есть, а не задираем принудительно:
+    // тарифы Helius различаются на порядок (free 10 rps, developer 50,
+    // business 200), и навязанные 50 на бесплатном тарифе означают
+    // сплошные 429. Лимитер всё равно подстроится вниз, но стартовать
+    // с заведомо неверного числа незачем.
     return new JsonRpcProvider(`https://mainnet.helius-rpc.com/?api-key=${cfg.rpc.heliusApiKey}`, {
-      maxRps: Math.max(cfg.rpc.maxRps, 50),
+      maxRps: cfg.rpc.maxRps,
       name: "helius",
       isPaid: true,
     });
