@@ -18,7 +18,7 @@
     "db:migrate": "pnpm --filter @stt/db migrate",
     "research": "pnpm --filter @stt/research start",
     "backtest": "pnpm --filter @stt/backtest start",
-    "infra:up": "docker compose up -d --wait",
+    "infra:up": "node scripts/check-docker.mjs && docker compose up -d --wait",
     "infra:down": "docker compose down",
     "infra:logs": "docker compose logs -f",
     "stop": "pnpm infra:down"
