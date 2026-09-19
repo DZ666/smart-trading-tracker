@@ -5,7 +5,7 @@ import { YellowstoneStream } from "./paid/yellowstone-stream.js";
 import type { RpcProvider, TxStream } from "./types.js";
 
 export * from "./types.js";
-export { JsonRpcProvider, SkippedSlotError } from "./free/json-rpc.js";
+export { JsonRpcProvider, SkippedSlotError, RateLimitedError, BadEndpointError } from "./free/json-rpc.js";
 export { PollingBlockStream } from "./free/polling-stream.js";
 export { RateLimiter } from "./free/rate-limiter.js";
 export { YellowstoneStream, YellowstoneNotInstalledError } from "./paid/yellowstone-stream.js";

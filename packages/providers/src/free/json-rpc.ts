@@ -23,6 +23,15 @@ export class JsonRpcProvider implements RpcProvider {
     this.isPaid = opts.isPaid ?? false;
   }
 
+  /** Хост без ключа: сам ключ в логи попадать не должен. */
+  private host(): string {
+    try {
+      return new URL(this.url).host;
+    } catch {
+      return "rpc";
+    }
+  }
+
   private async call<T>(method: string, params: unknown[], signal?: AbortSignal): Promise<T> {
     const maxAttempts = 5;
     let lastErr: unknown;
@@ -43,9 +52,28 @@ export class JsonRpcProvider implements RpcProvider {
           this.limiter.penalize(Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : undefined);
           throw new RateLimitedError(`rpc http 429 (${method})`);
         }
+        if (res.status === 401 || res.status === 403) {
+          throw new BadEndpointError(
+            `${this.host()} ответил ${res.status}: ключ неверный, истёк или не даёт доступа к этому методу`,
+          );
+        }
         if (res.status >= 500) {
           throw new Error(`rpc http ${res.status}`);
         }
+
+        // Самая частая ошибка настройки: в RPC_HTTP_URL указан сайт
+        // провайдера, а не его RPC-эндпоинт. Сайт отвечает HTML, а под
+        // Cloudflare — ещё и 429, и это выглядит как лимит узла, хотя
+        // узла там нет вовсе. Ловим по content-type, пока не поздно.
+        const contentType = res.headers.get("content-type") ?? "";
+        if (!contentType.includes("json")) {
+          const head = (await res.text()).slice(0, 80).replace(/\s+/g, " ");
+          throw new BadEndpointError(
+            `${this.host()} вернул не JSON (content-type: ${contentType || "нет"}): «${head}». ` +
+              `Похоже, в RPC_HTTP_URL указан сайт провайдера вместо RPC-эндпоинта.`,
+          );
+        }
+
         const body = (await res.json()) as { result?: T; error?: RpcError };
         if (body.error) {
           // -32009/-32004: слот пропущен или ещё не доступен — не ретраим.
@@ -58,6 +86,7 @@ export class JsonRpcProvider implements RpcProvider {
         return body.result as T;
       } catch (err) {
         if (err instanceof SkippedSlotError) throw err;
+        if (err instanceof BadEndpointError) throw err;
         lastErr = err;
         // На 429 долго перебирать попытки внутри одного вызова вредно:
         // темп уже снижен лимитером глобально, а вызывающий код в это
@@ -196,6 +225,13 @@ export class SkippedSlotError extends Error {}
 
 /** Отделяем «узел перегружен» от настоящих ошибок: реакция на них разная. */
 export class RateLimitedError extends Error {}
+
+/**
+ * Эндпоинт настроен неправильно: не тот адрес, битый ключ.
+ * Ретраить бессмысленно — повторение не исправит конфиг, а сообщение
+ * должно дойти до человека сразу, а не утонуть в пяти попытках.
+ */
+export class BadEndpointError extends Error {}
 
 interface RawBlock { blockTime?: number | null; transactions?: RawTx[] }
 interface RawTx {
