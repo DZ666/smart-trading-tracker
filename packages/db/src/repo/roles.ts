@@ -43,10 +43,19 @@ export async function computeRolesForToken(
     `,
     [mint, thresholds.bundlerMaxSlotDelta, thresholds.sniperMaxSlotDelta],
   );
+
+  // Отмечаем факт расчёта независимо от того, нашлось ли что размечать.
+  // Иначе токен без сделок в индексе будет выбираться воркером вечно.
+  await db.query("UPDATE token SET roles_computed_at = now() WHERE mint = $1", [mint]);
   return rowCount ?? 0;
 }
 
-/** Токены, которым пора считать роли: создан N слотов назад, роли ещё не считали. */
+/**
+ * Токены, которым пора считать роли: создан N слотов назад, роли ещё не
+ * считали, и по нему уже есть хотя бы одна сделка. Последнее условие
+ * важное: без сделок размечать нечего, а «пустой» токен без отметки
+ * возвращался бы в выборку бесконечно.
+ */
 export async function tokensAwaitingRoles(
   minSlotAge: number,
   limit: number,
@@ -55,9 +64,9 @@ export async function tokensAwaitingRoles(
   const { rows } = await db.query<{ mint: string; created_slot: bigint }>(
     `SELECT t.mint, t.created_slot
        FROM token t
-       LEFT JOIN token_role r ON r.mint = t.mint
-      WHERE r.mint IS NULL
+      WHERE t.roles_computed_at IS NULL
         AND t.created_slot + $1 <= (SELECT COALESCE(MAX(last_slot), 0) FROM indexer_cursor)
+        AND EXISTS (SELECT 1 FROM trade tr WHERE tr.mint = t.mint)
       ORDER BY t.created_slot
       LIMIT $2`,
     [minSlotAge, limit],
