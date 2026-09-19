@@ -35,7 +35,15 @@ export class JsonRpcProvider implements RpcProvider {
           body: JSON.stringify({ jsonrpc: "2.0", id: ++this.id, method, params }),
           ...(signal ? { signal } : {}),
         });
-        if (res.status === 429 || res.status >= 500) {
+        if (res.status === 429) {
+          // Узел просит притормозить. Уважаем Retry-After, если он есть,
+          // и снижаем скорость: продолжать долбить в том же темпе —
+          // гарантированный способ не получить данные вообще.
+          const retryAfter = Number(res.headers.get("retry-after")) * 1000;
+          this.limiter.penalize(Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : undefined);
+          throw new RateLimitedError(`rpc http 429 (${method})`);
+        }
+        if (res.status >= 500) {
           throw new Error(`rpc http ${res.status}`);
         }
         const body = (await res.json()) as { result?: T; error?: RpcError };
@@ -46,12 +54,18 @@ export class JsonRpcProvider implements RpcProvider {
           }
           throw new Error(`rpc ${method}: ${body.error.message}`);
         }
+        this.limiter.reward();
         return body.result as T;
       } catch (err) {
         if (err instanceof SkippedSlotError) throw err;
         lastErr = err;
-        if (attempt === maxAttempts) break;
-        await new Promise((r) => setTimeout(r, 250 * 2 ** (attempt - 1)));
+        // На 429 долго перебирать попытки внутри одного вызова вредно:
+        // темп уже снижен лимитером глобально, а вызывающий код в это
+        // время стоит. Быстро отдаём ошибку — пусть пропустит слот и
+        // идёт дальше, лимитер сам выдержит паузу перед следующим.
+        const rateLimited = err instanceof RateLimitedError;
+        if (attempt >= (rateLimited ? 2 : maxAttempts)) break;
+        await new Promise((r) => setTimeout(r, (rateLimited ? 200 : 250) * 2 ** (attempt - 1)));
       }
     }
     throw new Error(`rpc ${method} failed after ${maxAttempts} attempts: ${String(lastErr)}`);
@@ -179,6 +193,9 @@ export class JsonRpcProvider implements RpcProvider {
 }
 
 export class SkippedSlotError extends Error {}
+
+/** Отделяем «узел перегружен» от настоящих ошибок: реакция на них разная. */
+export class RateLimitedError extends Error {}
 
 interface RawBlock { blockTime?: number | null; transactions?: RawTx[] }
 interface RawTx {

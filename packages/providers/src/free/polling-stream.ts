@@ -1,10 +1,15 @@
 import type { BlockTransaction, RpcProvider, StreamFilter, TxStream } from "../types.js";
 
 /**
- * Бесплатный стрим: опрос getBlock по головe цепи.
+ * Бесплатный стрим: опрос getBlock по голове цепи.
  * Медленнее gRPC на сотни миллисекунд — для индексера (раздел 4, где важна
  * полнота) годится, для live-трекера (раздел 7, бюджет 300 мс) — нет.
  * Поэтому в live выключается заменой STREAM_PROVIDER=yellowstone.
+ *
+ * Темп задаёт не фиксированная пауза, а RateLimiter внутри провайдера:
+ * он сам снижает скорость на 429 и восстанавливает её на серии успехов.
+ * Фиксированная пауза здесь была бы хуже в обе стороны — на слабом узле
+ * всё равно ловили бы 429, на хорошем ползли бы вдвое медленнее нужного.
  */
 export class PollingBlockStream implements TxStream {
   readonly name = "polling";
@@ -14,6 +19,8 @@ export class PollingBlockStream implements TxStream {
   private head = 0;
   private cursor = 0;
   private closed = false;
+  private failures = 0;
+  private lastError: unknown = null;
 
   constructor(
     private readonly rpc: RpcProvider,
@@ -31,6 +38,15 @@ export class PollingBlockStream implements TxStream {
     return Math.max(0, this.head - this.cursor);
   }
 
+  /** Сколько блоков подряд не удалось прочитать. Ноль — всё в порядке. */
+  consecutiveFailures(): number {
+    return this.failures;
+  }
+
+  lastFailure(): unknown {
+    return this.lastError;
+  }
+
   async close(): Promise<void> {
     this.closed = true;
   }
@@ -41,18 +57,43 @@ export class PollingBlockStream implements TxStream {
     if (this.cursor === 0) this.cursor = await this.rpc.getSlot();
 
     while (!this.closed && !signal?.aborted) {
-      this.head = await this.rpc.getSlot();
+      try {
+        this.head = await this.rpc.getSlot();
+      } catch (err) {
+        this.lastError = err;
+        await sleep(interval * 2, signal);
+        continue;
+      }
+
       if (this.cursor > this.head) {
         await sleep(interval, signal);
         continue;
       }
-      // при большом отставании пропускаем хвост — стрим должен догонять голову,
-      // дыры уходят в slot_gap и добираются бэкфиллом.
+
+      // При большом отставании догоняем голову: дыры уходят в slot_gap
+      // и добираются бэкфиллом отдельным воркером.
       const maxBehind = this.opts.maxBehind ?? 300;
       if (this.head - this.cursor > maxBehind) this.cursor = this.head - maxBehind;
 
       const slot = this.cursor;
-      const txs = await this.rpc.getBlock(slot);
+      let txs: BlockTransaction[] | null;
+      try {
+        txs = await this.rpc.getBlock(slot);
+      } catch (err) {
+        // Один блок не достался — пропускаем слот и идём дальше.
+        // Ронять подписку из-за этого нельзя: перезапуск стрима стоит
+        // дороже пропущенного блока, а пропуск всё равно зафиксируется
+        // детектором разрывов у потребителя.
+        this.cursor = slot + 1;
+        this.failures++;
+        this.lastError = err;
+        // Небольшая пауза, растущая с числом отказов подряд: если узел
+        // лёг совсем, бессмысленно крутить цикл на полной скорости.
+        await sleep(Math.min(interval * this.failures, 5000), signal);
+        continue;
+      }
+
+      this.failures = 0;
       this.cursor = slot + 1;
       if (!txs) continue;
 

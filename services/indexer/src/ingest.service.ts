@@ -9,6 +9,12 @@ import type { BlockTransaction, TxStream } from "@stt/providers";
 import { STREAM } from "./tokens.js";
 
 const CURSOR_NAME = "indexer";
+/**
+ * Разрыв больше этого — не дыра в потоке, а простой процесса.
+ * Порог примерно в десять минут цепи: столько бесплатный RPC ещё
+ * способен добрать, больше — нет.
+ */
+const MAX_GAP_TO_BACKFILL = 1500;
 const FLUSH_ROWS = 500;
 const FLUSH_MS = 1000;
 
@@ -58,8 +64,8 @@ export class IngestService implements OnApplicationBootstrap, OnApplicationShutd
         }
       } catch (err) {
         if (!this.running) return;
-        this.log.error(`стрим упал: ${String(err)}; переподключение через 2с`);
-        await new Promise((r) => setTimeout(r, 2000));
+        this.log.error(`стрим упал: ${String(err)}; переподключение через 5с`);
+        await new Promise((r) => setTimeout(r, 5000));
       }
     }
   }
@@ -67,9 +73,21 @@ export class IngestService implements OnApplicationBootstrap, OnApplicationShutd
   private async onTransaction(tx: BlockTransaction): Promise<void> {
     // Детектор разрывов: слот пришёл больше, чем last_slot + 1.
     if (this.lastSlot > 0 && tx.slot > this.lastSlot + 1) {
-      const gaps: number[] = [];
-      for (let s = this.lastSlot + 1; s < tx.slot && gaps.length < 10_000; s++) gaps.push(s);
-      if (gaps.length) {
+      const size = tx.slot - this.lastSlot - 1;
+      if (size > MAX_GAP_TO_BACKFILL) {
+        // Курсор отстал на тысячи слотов — это не разрыв в потоке,
+        // а простой индексера. Ставить их в очередь бессмысленно:
+        // бесплатный RPC не вытянет столько блоков никогда, а очередь
+        // будет только расти и врать метрикой. Честнее признать
+        // пропуск и продолжить с текущего места.
+        this.log.warn(
+          `курсор отстал на ${size} слотов (${this.lastSlot + 1}..${tx.slot - 1}) — ` +
+            `пропуск не добирается, продолжаю с головы. ` +
+            `Если эта история нужна, догоните её командой backfill.`,
+        );
+      } else {
+        const gaps: number[] = [];
+        for (let s = this.lastSlot + 1; s < tx.slot; s++) gaps.push(s);
         await recordGaps(gaps);
         this.log.warn(`разрыв ${this.lastSlot + 1}..${tx.slot - 1}: ${gaps.length} слотов в очередь бэкфилла`);
       }

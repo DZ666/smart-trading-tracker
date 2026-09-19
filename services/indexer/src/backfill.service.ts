@@ -45,8 +45,11 @@ export class BackfillService implements OnApplicationBootstrap, OnApplicationShu
           await new Promise((r) => setTimeout(r, 3000));
         }
       } catch (err) {
-        this.log.error(`бэкфилл упал: ${String(err)}`);
-        await new Promise((r) => setTimeout(r, IDLE_MS));
+        // Узел перегружен — отступаем надолго. Бэкфилл никуда не спешит
+        // по определению, а конкуренция с живым потоком за лимиты узла
+        // вредит именно потоку.
+        this.log.warn(`бэкфилл отступает: ${String(err)}`);
+        await new Promise((r) => setTimeout(r, IDLE_MS * 10));
       }
     }
   }
