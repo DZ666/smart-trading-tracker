@@ -46,14 +46,20 @@ export async function buildCexDepositEdges(t: ClusterThresholds, since: Date): P
         GROUP BY deposit
        HAVING COUNT(DISTINCT wallet) BETWEEN $2 AND $3
      )
-     SELECT a.wallet AS src, b.wallet AS dst, LEAST(a.n, b.n)::text AS evidence
+     -- Группировка обязательна: два кошелька могут слать на несколько
+     -- общих депозитов, и без неё одна и та же пара приходит по разу
+     -- на каждый депозит. Заодно число общих депозитов — более честная
+     -- мера силы связи, чем число переводов на один из них.
+     SELECT a.wallet AS src, b.wallet AS dst,
+            COUNT(DISTINCT a.deposit)::text AS evidence
        FROM outgoing a
        JOIN outgoing b ON a.deposit = b.deposit AND a.wallet < b.wallet
        JOIN deposits d ON d.deposit = a.deposit
        LEFT JOIN wallet wa ON wa.address = a.wallet
        LEFT JOIN wallet wb ON wb.address = b.wallet
       WHERE COALESCE(wa.is_excluded, false) = false
-        AND COALESCE(wb.is_excluded, false) = false`,
+        AND COALESCE(wb.is_excluded, false) = false
+      GROUP BY a.wallet, b.wallet`,
     [since, t.cexDepositMinSenders, t.cexDepositMaxSenders],
   );
   const edges: EdgeRow[] = rows.map((r) => ({

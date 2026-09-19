@@ -4,11 +4,34 @@ import { insertBatch } from "./batch.js";
 
 export interface EdgeRow { src: string; dst: string; type: EdgeType; weight: number; evidenceCount: number }
 
+/**
+ * Схлопывает повторы по ключу (src, dst, type): берём максимальный вес и
+ * суммируем доказательства. Нужно потому, что ON CONFLICT DO UPDATE не
+ * может тронуть одну строку дважды в одной команде, а рёбра приходят из
+ * четырёх независимых построителей — рассчитывать, что каждый из них
+ * вернёт уникальные пары, значит ждать падения джоба при первой же
+ * нестандартной выборке.
+ */
+export function dedupeEdges(edges: readonly EdgeRow[]): EdgeRow[] {
+  const byKey = new Map<string, EdgeRow>();
+  for (const e of edges) {
+    const key = `${e.src}|${e.dst}|${e.type}`;
+    const existing = byKey.get(key);
+    if (!existing) {
+      byKey.set(key, { ...e });
+      continue;
+    }
+    existing.weight = Math.max(existing.weight, e.weight);
+    existing.evidenceCount += e.evidenceCount;
+  }
+  return [...byKey.values()];
+}
+
 export async function upsertEdges(edges: readonly EdgeRow[], db: Pool = getPool()): Promise<number> {
   return insertBatch(
     db, "wallet_edge",
     ["src", "dst", "type", "weight", "evidence_count", "updated_at"],
-    edges.map((e) => [e.src, e.dst, e.type, e.weight, e.evidenceCount, new Date()]),
+    dedupeEdges(edges).map((e) => [e.src, e.dst, e.type, e.weight, e.evidenceCount, new Date()]),
     `(src, dst, type) DO UPDATE SET
        weight = GREATEST(wallet_edge.weight, EXCLUDED.weight),
        evidence_count = wallet_edge.evidence_count + EXCLUDED.evidence_count,
