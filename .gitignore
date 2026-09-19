@@ -13,3 +13,5 @@ research/data/*
 *.pem
 keypair*.json
 wallet*.json
+.next/
+backtest-out/

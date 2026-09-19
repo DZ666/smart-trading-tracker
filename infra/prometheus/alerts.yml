@@ -1,0 +1,58 @@
+groups:
+  - name: stt
+    rules:
+      # Условия автоматического kill-switch из раздела 9 ТЗ.
+      # Бот останавливает себя сам; эти правила нужны, чтобы человек
+      # узнал об этом раньше, чем посмотрит на дашборд.
+      - alert: StreamLagHigh
+        expr: stt_stream_lag_seconds > 10
+        for: 30s
+        labels: { severity: critical }
+        annotations:
+          summary: "Отставание стрима {{ $labels.service }} больше 10 секунд"
+          description: "Это условие авто-kill-switch: торговля по устаревшим данным хуже отсутствия торговли."
+
+      - alert: SignalLatencyBudgetBroken
+        expr: histogram_quantile(0.5, rate(stt_signal_latency_ms_bucket[5m])) > 300
+        for: 2m
+        labels: { severity: warning }
+        annotations:
+          summary: "Медиана задержки сигнала выше бюджета 300 мс"
+
+      - alert: KillSwitchActive
+        expr: stt_kill_switch > 0
+        for: 0s
+        labels: { severity: critical }
+        annotations:
+          summary: "Kill-switch активен — новые покупки остановлены"
+
+      - alert: ExecutionFailureRate
+        expr: |
+          rate(stt_executions_total{status="failed"}[10m])
+            / clamp_min(rate(stt_executions_total[10m]), 0.001) > 0.3
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Доля неудачных исполнений выше 30%"
+
+      - alert: SlippageAboveBacktest
+        expr: histogram_quantile(0.5, rate(stt_slippage_bps_bucket[30m])) > 1000
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Фактическое проскальзывание выше расчётного"
+          description: "Раздел 10: если оно вдвое выше заложенного в бэктесте, в live идти нельзя."
+
+      - alert: DailyLossLimit
+        expr: stt_pnl_daily_sol < -0.5
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: "PnL за сутки ниже дневного лимита убытка"
+
+      - alert: GapQueueGrowing
+        expr: stt_gap_queue_size > 5000
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Очередь разрывов слотов растёт — индексер не успевает"

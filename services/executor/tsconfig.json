@@ -1,17 +1,51 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "outDir": "dist", "rootDir": "src",
-    "experimentalDecorators": true, "emitDecoratorMetadata": true,
+    "outDir": "dist",
+    "rootDir": "src",
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true,
     "strictPropertyInitialization": false
   },
-  "include": ["src/**/*.ts"],
-  "exclude": ["src/**/*.test.ts"],
+  "include": [
+    "src/**/*.ts"
+  ],
+  "exclude": [
+    "src/**/*.test.ts"
+  ],
   "references": [
-    { "path": "../../packages/core" }, { "path": "../../packages/config" },
-    { "path": "../../packages/db" }, { "path": "../../packages/decoders" },
-    { "path": "../../packages/providers" }, { "path": "../../packages/metrics" },
-    { "path": "../../packages/queue" }, { "path": "../../packages/risk" },
-    { "path": "../../packages/wallet" }, { "path": "../../packages/alerts" }
+    {
+      "path": "../../packages/core"
+    },
+    {
+      "path": "../../packages/config"
+    },
+    {
+      "path": "../../packages/db"
+    },
+    {
+      "path": "../../packages/decoders"
+    },
+    {
+      "path": "../../packages/providers"
+    },
+    {
+      "path": "../../packages/metrics"
+    },
+    {
+      "path": "../../packages/queue"
+    },
+    {
+      "path": "../../packages/risk"
+    },
+    {
+      "path": "../../packages/wallet"
+    },
+    {
+      "path": "../../packages/alerts"
+    },
+    {
+      "path": "../../packages/strategy"
+    }
   ]
 }

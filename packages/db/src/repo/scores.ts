@@ -72,7 +72,8 @@ export async function activeClusters(db: Pool = getPool()): Promise<ActiveCluste
      SELECT s.cluster_id, s.rank, s.median_dev_exit_multiple, s.median_time_to_peak_sec,
             s.bundle_supply_pct,
             COALESCE(ARRAY_AGG(m.wallet) FILTER (WHERE m.wallet IS NOT NULL), '{}') AS wallets
-       FROM cluster_score s, latest
+       FROM cluster_score s
+       CROSS JOIN latest
        LEFT JOIN cluster_member m ON m.cluster_id = s.cluster_id
       WHERE s.computed_at = latest.at AND s.is_active
       GROUP BY s.cluster_id, s.rank, s.median_dev_exit_multiple, s.median_time_to_peak_sec, s.bundle_supply_pct
@@ -102,7 +103,8 @@ export async function activeClustersAsOf(at: Date, db: Pool = getPool()): Promis
      SELECT s.cluster_id, s.rank, s.median_dev_exit_multiple, s.median_time_to_peak_sec,
             s.bundle_supply_pct,
             COALESCE(ARRAY_AGG(m.wallet) FILTER (WHERE m.wallet IS NOT NULL), '{}') AS wallets
-       FROM cluster_score s, latest
+       FROM cluster_score s
+       CROSS JOIN latest
        LEFT JOIN cluster_member m ON m.cluster_id = s.cluster_id AND m.joined_at < $1
       WHERE s.computed_at = latest.at AND s.is_active
       GROUP BY s.cluster_id, s.rank, s.median_dev_exit_multiple, s.median_time_to_peak_sec, s.bundle_supply_pct

@@ -2,7 +2,7 @@ import { Injectable, Logger, type OnApplicationBootstrap, type OnApplicationShut
 import { config } from "@stt/config";
 import { openPositions, updatePeak } from "@stt/db";
 import { DEFAULT_JOB_OPTS, exitQueue, EXIT_PRIORITY } from "@stt/queue";
-import { planExit, type PositionView } from "./exit-rules.js";
+import { planExit, type PositionView } from "@stt/strategy";
 import { PositionService } from "./position.service.js";
 
 const TICK_MS = 1000;

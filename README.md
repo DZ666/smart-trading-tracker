@@ -38,32 +38,55 @@ Smart Money трейдинг-бот на Solana: по истории транз�
 ## Структура
 
 ```
-packages/core        доменные типы, лампорты/цены в целых числах, union-find кластеризация
-packages/config      конфиг из .env: режимы dry-run/paper/live, риск-лимиты
-packages/db          схема БД раздела 3 + миграции
+packages/core        доменные типы, деньги в целых числах, union-find кластеризация
+packages/config      конфиг из .env: режимы, риск-лимиты, правила выхода
+packages/db          схема БД раздела 3, миграции и репозитории
+packages/decoders    общая библиотека парсинга инструкций (индексер + трекер)
 packages/providers   граница платного и бесплатного: RpcProvider, TxStream
+packages/queue       BullMQ: очередь входов и отдельная очередь выходов
+packages/strategy    правила выхода — один код для live и бэктеста
+packages/risk        лимиты раздела 9 и kill-switch
+packages/wallet      ed25519 и подпись транзакций без внешних зависимостей
+packages/metrics     Prometheus
+packages/alerts      Telegram: алерты и команды /stop, /close_all, /status
+
+services/indexer     сервис 1: стрим, бэкфилл, роли, миграции
+services/clusterer   сервис 2: рёбра и пересборка кластеров, ежедневный джоб
+services/scorer      сервис 3: досье и активный список, ежедневный джоб
+services/tracker     сервис 4: сигналы launch и entry, горячий путь выхода
+services/executor    сервис 5: единственный процесс с приватным ключом
+
+apps/dashboard       внутренний дашборд (раздел 12.2), только через VPN/SSH
+tools/research       этап 0: анализ выгрузок Dune
+tools/backtest       этап 4: бэктест с разделением периодов A и B
 research/dune        SQL-запросы этапа 0
-tools/research       локальный анализ выгрузок Dune: кластеры, досье, PnL
+infra/               Prometheus, Grafana, Dockerfile-ы
 ```
 
-Сервисы `indexer`, `clusterer`, `scorer`, `tracker`, `executor` появятся
-в `services/` по мере прохождения этапов — по ТЗ каждый следующий этап
-начинается только если предыдущий дал ответ «да».
+Подробнее: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md),
+[docs/RUNBOOK.md](docs/RUNBOOK.md), [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Запуск
 
 ```bash
-corepack enable pnpm          # или npm i -g pnpm
+corepack enable pnpm
 pnpm install
-cp .env.example .env
+cp .env.example .env          # TRADING_MODE=dry-run по умолчанию
 
-docker compose up -d          # Postgres 16 + TimescaleDB, Redis
-pnpm db:migrate
+make infra                    # Postgres+TimescaleDB, Redis, Prometheus, Grafana
+make migrate
 
-pnpm -r test                  # юнит-тесты
+make indexer                  # набрать данные
+make cluster && make score    # ежедневные джобы
+make tracker                  # только после score
+make executor                 # режим берётся из .env
+make dashboard                # http://localhost:3100
+
+make test                     # юнит-тесты
 ```
 
-Этап 0 (текущий) — см. `research/README.md`.
+`make help` покажет все команды. Порядок запуска и переход в live —
+в [docs/RUNBOOK.md](docs/RUNBOOK.md).
 
 ## Безопасность
 

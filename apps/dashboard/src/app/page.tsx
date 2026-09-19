@@ -1,0 +1,93 @@
+import Link from "next/link";
+import { listClusters } from "@/lib/queries";
+import { pct, sol } from "@/lib/db";
+import { Sparkline } from "@/components/sparkline";
+
+export const dynamic = "force-dynamic";
+
+export default async function ClustersPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ all?: string }>;
+}) {
+  const params = await searchParams;
+  const onlyActive = params.all !== "1";
+  const clusters = await listClusters(onlyActive);
+
+  return (
+    <>
+      <h1>Кластеры</h1>
+      <p className="sub">
+        Досье раздела 6. Скорим кластер, а не кошелёк: кошельки живут 1–2 недели, команда — месяцами.{" "}
+        {onlyActive ? (
+          <Link href="/?all=1">показать все, включая отсеянные</Link>
+        ) : (
+          <Link href="/">только активные</Link>
+        )}
+      </p>
+
+      {clusters.length === 0 ? (
+        <div className="empty">
+          Скоринг ещё не прогонялся. Запустите <code>pnpm --filter @stt/scorer start</code>.
+        </div>
+      ) : (
+        <div className="scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>ранг</th>
+                <th>кластер</th>
+                <th className="num">кошельков</th>
+                <th className="num">запусков</th>
+                <th className="num">входов</th>
+                <th className="num">миграция</th>
+                <th className="num">пик ×</th>
+                <th className="num">до пика</th>
+                <th className="num">выход ×</th>
+                <th className="num">supply</th>
+                <th className="num">rug</th>
+                <th className="num">PnL SOL</th>
+                <th className="num">win</th>
+                <th>история</th>
+                <th>статус</th>
+              </tr>
+            </thead>
+            <tbody>
+              {clusters.map((c) => (
+                <tr key={c.cluster_id}>
+                  <td className="num">{c.rank ?? "—"}</td>
+                  <td>
+                    <Link href={`/cluster/${c.cluster_id}`}>{c.cluster_id.slice(0, 12)}</Link>
+                  </td>
+                  <td className="num">{c.member_count}</td>
+                  <td className="num">{c.launch_count}</td>
+                  <td className="num">{c.early_entry_count}</td>
+                  <td className="num">{pct(c.migration_rate)}</td>
+                  <td className="num">{c.median_peak_multiple?.toFixed(1) ?? "—"}</td>
+                  <td className="num">{Math.round(c.median_time_to_peak_sec)}с</td>
+                  <td className="num">{c.median_dev_exit_multiple?.toFixed(2) ?? "—"}</td>
+                  <td className="num">{pct(c.bundle_supply_pct)}</td>
+                  <td className="num">{pct(c.rug_rate)}</td>
+                  <td className={`num ${Number(c.realized_pnl_sol) >= 0 ? "pos" : "neg"}`}>
+                    {sol(c.realized_pnl_sol)}
+                  </td>
+                  <td className="num">{pct(c.win_rate)}</td>
+                  <td>
+                    <Sparkline clusterId={c.cluster_id} />
+                  </td>
+                  <td>
+                    {c.is_active ? (
+                      <span className="badge ok">активен</span>
+                    ) : (
+                      <span className="mono-sm">{c.reject_reason ?? "не в top-N"}</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </>
+  );
+}

@@ -1,3 +1,8 @@
+# Инфраструктура (раздел 11 ТЗ). Сервисы приложения запускаются профилем
+# `apps`, чтобы на машине разработчика можно было поднять только БД:
+#   docker compose up -d                  # Postgres, Redis, Prometheus, Grafana
+#   docker compose --profile apps up -d   # плюс индексер, трекер, исполнитель, дашборд
+
 services:
   postgres:
     image: timescale/timescaledb:2.17.2-pg16
@@ -6,10 +11,8 @@ services:
       POSTGRES_USER: stt
       POSTGRES_PASSWORD: stt
       POSTGRES_DB: stt
-    ports:
-      - "5433:5432"
-    volumes:
-      - stt-pgdata:/var/lib/postgresql/data
+    ports: ["5433:5432"]
+    volumes: [stt-pgdata:/var/lib/postgresql/data]
     command:
       - postgres
       - -c
@@ -27,17 +30,99 @@ services:
   redis:
     image: redis:7-alpine
     container_name: stt-redis
-    ports:
-      - "6380:6379"
+    ports: ["6380:6379"]
     command: ["redis-server", "--appendonly", "yes"]
-    volumes:
-      - stt-redisdata:/data
+    volumes: [stt-redisdata:/data]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 5s
       retries: 20
 
+  prometheus:
+    image: prom/prometheus:v3.0.1
+    container_name: stt-prometheus
+    ports: ["9090:9090"]
+    volumes:
+      - ./infra/prometheus:/etc/prometheus:ro
+      - stt-promdata:/prometheus
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=30d
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    container_name: stt-grafana
+    ports: ["3000:3000"]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: stt
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - stt-grafanadata:/var/lib/grafana
+    depends_on: [prometheus]
+
+  indexer:
+    profiles: ["apps"]
+    build: { context: ., dockerfile: infra/Dockerfile, args: { SERVICE: indexer } }
+    container_name: stt-indexer
+    env_file: [.env]
+    environment:
+      DATABASE_URL: postgres://stt:stt@postgres:5432/stt
+      REDIS_URL: redis://redis:6379
+    ports: ["9101:9101"]
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: unless-stopped
+
+  tracker:
+    profiles: ["apps"]
+    build: { context: ., dockerfile: infra/Dockerfile, args: { SERVICE: tracker } }
+    container_name: stt-tracker
+    env_file: [.env]
+    environment:
+      DATABASE_URL: postgres://stt:stt@postgres:5432/stt
+      REDIS_URL: redis://redis:6379
+    ports: ["9102:9102"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    restart: unless-stopped
+
+  executor:
+    profiles: ["apps"]
+    build: { context: ., dockerfile: infra/Dockerfile, args: { SERVICE: executor } }
+    container_name: stt-executor
+    env_file: [.env]
+    environment:
+      DATABASE_URL: postgres://stt:stt@postgres:5432/stt
+      REDIS_URL: redis://redis:6379
+    # Раздел 9 ТЗ: единственный процесс с приватным ключом.
+    # Никаких входящих портов наружу, ключ монтируется только для чтения.
+    volumes:
+      - ${TRADING_KEYPAIR_PATH:-/dev/null}:/run/secrets/keypair.json:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    restart: unless-stopped
+
+  dashboard:
+    profiles: ["apps"]
+    build: { context: ., dockerfile: infra/Dockerfile.dashboard }
+    container_name: stt-dashboard
+    environment:
+      DATABASE_URL: postgres://stt:stt@postgres:5432/stt
+    # Раздел 12.2: доступен только по VPN или SSH-туннелю,
+    # поэтому порт публикуется на loopback, а не на 0.0.0.0.
+    ports: ["127.0.0.1:3100:3100"]
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: unless-stopped
+
 volumes:
   stt-pgdata:
   stt-redisdata:
+  stt-promdata:
+  stt-grafanadata:

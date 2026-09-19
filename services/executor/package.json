@@ -24,7 +24,12 @@
     "@stt/risk": "workspace:*",
     "@stt/wallet": "workspace:*",
     "reflect-metadata": "^0.2.2",
-    "rxjs": "^7.8.1"
+    "rxjs": "^7.8.1",
+    "@stt/strategy": "workspace:*"
   },
-  "devDependencies": { "typescript": "^5.7.2", "@types/node": "^22.10.2", "tsx": "^4.19.2" }
+  "devDependencies": {
+    "typescript": "^5.7.2",
+    "@types/node": "^22.10.2",
+    "tsx": "^4.19.2"
+  }
 }

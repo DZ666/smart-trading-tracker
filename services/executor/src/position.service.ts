@@ -1,7 +1,7 @@
 import { Injectable, Logger } from "@nestjs/common";
 import { config } from "@stt/config";
 import { getPool } from "@stt/db";
-import type { ClusterExitParams } from "./exit-rules.js";
+import type { ClusterExitParams } from "@stt/strategy";
 
 export interface MarketSnapshot { price: bigint; liquidityRatio: number }
 
