@@ -7,6 +7,10 @@ const IDLE_MS = 30_000;
  * Миграция токена — главный признак серьёзной команды (migration_rate,
  * раздел 6). Определяем по факту: первая сделка по минту на площадке,
  * отличной от той, где он создан.
+ *
+ * Токены с launchpad = 'unknown' пропускаем: площадка создания
+ * неизвестна, сравнивать venue не с чем, и любая сделка ложно
+ * засчитывалась бы как миграция.
  */
 @Injectable()
 export class MigrationWorker implements OnApplicationBootstrap, OnApplicationShutdown {
@@ -35,6 +39,7 @@ export class MigrationWorker implements OnApplicationBootstrap, OnApplicationShu
                  FROM trade tr
                  JOIN token tk ON tk.mint = tr.mint
                 WHERE tk.migrated_at IS NULL
+                  AND tk.launchpad <> 'unknown'
                   AND tr.venue <> tk.launchpad
                 GROUP BY tr.mint
              ) sub

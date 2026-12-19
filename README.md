@@ -8,6 +8,102 @@ Smart Money трейдинг-бот на Solana: по истории транз�
 Разделы ТЗ упоминаются в комментариях к коду, чтобы не приходилось угадывать,
 почему сделано именно так.
 
+## Installation and setup
+
+### Requirements
+
+- Node.js 22 or newer (see `.nvmrc`)
+- pnpm 9 (`corepack enable pnpm`)
+- Docker with Compose v2; on Windows and macOS, start Docker Desktop first
+
+### 1. Install
+
+```bash
+git clone https://github.com/DZ666/smart-trading-tracker.git
+cd smart-trading-tracker
+corepack enable pnpm
+pnpm install
+```
+
+### 2. Configure
+
+```bash
+cp .env.example .env
+```
+
+The defaults work without any paid keys. The settings you are most likely to
+change:
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `TRADING_MODE` | `dry-run` | `dry-run`, `paper` or `live`. Keep `dry-run` unless you know exactly what you are doing. |
+| `RPC_HTTP_URL` | public Solana node | Full RPC endpoint URL. The Links page uses only this variable. |
+| `RPC_PROVIDER`, `HELIUS_API_KEY` | `free`, empty | Set `helius` and a key to run the backend services on Helius. |
+| `RPC_MAX_RPS` | `2` | Request rate ceiling. Match it to your RPC plan. |
+| `DATABASE_URL`, `REDIS_URL` | local Docker | Must match `POSTGRES_PORT` and `REDIS_PORT`. |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | empty | Optional alerts. |
+
+`HELIUS_API_KEY` does not affect the Links page. To use Helius there, put the
+full endpoint into `RPC_HTTP_URL`:
+
+```dotenv
+RPC_HTTP_URL=https://mainnet.helius-rpc.com/?api-key=YOUR_KEY
+```
+
+Never commit `.env` or wallet key files. Both are listed in `.gitignore`.
+
+### 3a. Run the dashboard only
+
+This is enough to explore wallet links. It needs only Postgres:
+
+```bash
+docker compose up -d --wait postgres
+pnpm build
+pnpm db:migrate
+pnpm --filter @stt/dashboard exec next dev -H 127.0.0.1 -p 3100
+```
+
+Open http://127.0.0.1:3100/links, paste a Solana wallet address and start with
+the quick analysis («Быстрый разбор»). The full traversal («Полный обход»)
+makes far more RPC requests.
+
+The other pages stay empty until the indexer has collected data.
+
+### 3b. Run the full stack
+
+```bash
+pnpm start
+```
+
+This builds the project, starts Postgres, Redis, Prometheus and Grafana,
+applies the migrations, then runs the indexer, tracker, executor and dashboard.
+Press Ctrl+C to stop the services and run `pnpm stop` to stop the containers.
+
+Once the indexer has collected some data, build the clusters and scores:
+
+```bash
+pnpm jobs:daily
+```
+
+| Service | URL |
+| --- | --- |
+| Dashboard | http://localhost:3100 |
+| Grafana | http://localhost:3001 (`admin` / `stt`) |
+| Prometheus | http://localhost:9090 |
+
+The dashboard has no authentication, and the database and Grafana use default
+passwords. Do not expose these ports to the internet.
+
+### Troubleshooting
+
+- **Cannot connect to Docker**: start Docker Desktop and wait until
+  `docker version` prints a `Server` section.
+- **`port is already allocated`**: change the matching `*_PORT` in `.env`. If
+  you change the Postgres or Redis port, update `DATABASE_URL` or `REDIS_URL`
+  too.
+- **Frequent HTTP 429 responses**: lower `RPC_MAX_RPS` or use your own RPC
+  endpoint.
+
 ## Принцип, от которого зависит всё остальное
 
 Мы торгуем против стороны, которая знает больше нас. Прибыль берётся не из

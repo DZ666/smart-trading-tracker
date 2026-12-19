@@ -269,3 +269,123 @@ button.ghost[aria-pressed="true"] { border-color: var(--series-1); color: var(--
   padding-left: 8px;
 }
 .gloss-card .g-links { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; }
+
+/* ---------------------------------------------------------------- Связи
+   Вкладка ручного анализа кошельков добавила форму поиска и плотную
+   сетку счётчиков прогресса. Базовые элементы управления до неё в
+   дашборде не встречались — были только кнопки-переключатели .ghost. */
+.cols-6 { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+
+button {
+  font: inherit;
+  font-size: 13px;
+  padding: 6px 12px;
+  color: var(--text-secondary);
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+button:hover:not(:disabled) { background: var(--surface-2); color: var(--text-primary); }
+button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+input[type="text"], input[type="number"], input[type="date"], input:not([type]) {
+  font: inherit;
+  font-size: 13px;
+  padding: 5px 8px;
+  color: var(--text-primary);
+  background: var(--surface-0);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+input:focus { outline: 1px solid var(--mag-500); outline-offset: -1px; }
+
+.stat .value.num { text-align: left; }
+
+/* ---------------------------------------------- интерактивная легенда
+   Пункты легенды на вкладке «Связи» — не подписи, а фильтр подсветки:
+   наведение показывает этот тип на схеме, клик закрепляет. Поэтому они
+   кнопки, но выглядеть должны как текст, иначе ряд превращается в
+   панель управления и перетягивает внимание с самой схемы. */
+.legend .legend-btn {
+  font: inherit;
+  font-size: 12px;
+  color: var(--text-secondary);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  padding: 2px 6px;
+  cursor: pointer;
+}
+.legend .legend-btn:hover { background: var(--surface-1); color: var(--text-primary); }
+.legend .legend-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.legend .legend-btn:disabled:hover { background: transparent; color: var(--text-secondary); }
+.legend .legend-btn[aria-pressed="true"] {
+  border-color: var(--border-strong);
+  background: var(--surface-1);
+  color: var(--text-primary);
+}
+
+/* ----------------------------------------------------------- ожидание
+   Любая задержка должна быть видна: обход ходит в RPC, а он отвечает
+   секундами. Без индикатора долгий шаг неотличим от зависшего. */
+@keyframes stt-spin { to { transform: rotate(360deg); } }
+
+.spinner {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  vertical-align: -1px;
+  border: 2px solid var(--border-strong);
+  border-top-color: var(--series-1);
+  border-radius: 50%;
+  animation: stt-spin 0.7s linear infinite;
+}
+button .spinner { margin-right: 6px; }
+
+.loading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 20px;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-family: var(--mono);
+}
+
+/* Полоса неопределённого прогресса — для шагов, у которых нет процентов. */
+@keyframes stt-slide { from { left: -35%; } to { left: 100%; } }
+
+.progress-bar {
+  position: relative;
+  overflow: hidden;
+  height: 2px;
+  margin-top: 10px;
+  background: var(--surface-2);
+  border-radius: 1px;
+}
+.progress-bar::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  width: 35%;
+  height: 100%;
+  background: var(--series-1);
+  animation: stt-slide 1.1s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner { animation-duration: 2s; }
+  .progress-bar::after { animation: none; width: 100%; opacity: 0.4; }
+}
+
+/* Строка, требующая внимания: сработавший вотчлист, ручная пометка. */
+tr.hit td {
+  background: rgba(250, 204, 21, 0.08);
+}
+tr.hit td:first-child {
+  box-shadow: inset 2px 0 0 #facc15;
+}

@@ -1,21 +1,44 @@
+# Зависимости и сборки
 node_modules/
 dist/
-*.tsbuildinfo
+build/
+out/
+.next/
+.nuxt/
+.cache/
+coverage/
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+.mypy_cache/
+.pytest_cache/
+
+# Системное
+.git/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.log
+*.lock
+package-lock.json
+
+# Секреты
 .env
 .env.*
 !.env.example
-*.log
-coverage/
-# Только каталог данных в корне. Без ведущего слэша этот шаблон ловил
-# любой каталог data/ на любой глубине — и вырезал из репозитория
-# страницу дашборда apps/dashboard/src/app/data.
-/data/
-research/data/*
-!research/data/.gitkeep
 *.key
 *.pem
 keypair*.json
 wallet*.json
-.next/
-backtest-out/
 trading-wallet.json
+
+# Данные и артефакты сборки
+*.tsbuildinfo
+/data/
+research/data/*
+!research/data/.gitkeep
+backtest-out/

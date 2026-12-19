@@ -16,7 +16,15 @@ declare global {
 export function pool(): pg.Pool {
   globalThis.__sttPool ??= new pg.Pool({
     connectionString: process.env.DATABASE_URL ?? "postgres://stt:stt@localhost:5433/stt",
-    max: 5,
+    // Обход «Связей» живёт в этом же процессе и постоянно ходит в базу
+    // (кеш подписей, запись переводов, снимки). Пяти соединений на
+    // страницу хватало, на страницу плюс фоновые обходы — нет: они
+    // выедают пул, и любой новый запрос молча ждёт свободного клиента.
+    max: 20,
+    // Ждать соединение вечно нельзя: снаружи это выглядит как зависший
+    // интерфейс без единого сообщения об ошибке.
+    connectionTimeoutMillis: 10_000,
+    idleTimeoutMillis: 30_000,
     application_name: "stt-dashboard",
   });
   return globalThis.__sttPool;

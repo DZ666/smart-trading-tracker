@@ -16,6 +16,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <Link href="/data">Данные</Link>
           <Link href="/">Кластеры</Link>
           <Link href="/flows">Потоки денег</Link>
+        <Link href="/links">Связи</Link>
+          <Link href="/watch">Наблюдение</Link>
           <Link href="/signals">Сигналы</Link>
           <Link href="/positions">Позиции и PnL</Link>
           <Link href="/backtest">Бэктест</Link>
